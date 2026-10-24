@@ -10,9 +10,11 @@ import { classifySessionEvent } from './session-events'
 
 function sessionForUser(
   userId: string,
+  credentials = '1',
 ): Session {
   return {
-    access_token: 'test-token',
+    access_token: `synthetic-access-${credentials}`,
+    refresh_token: `synthetic-refresh-${credentials}`,
     user: {
       id: userId,
     },
@@ -25,17 +27,17 @@ describe('Supabase session event classification', () => {
       classifySessionEvent(
         'TOKEN_REFRESHED',
         sessionForUser('user-1'),
-        'user-1',
+        sessionForUser('user-1'),
       ),
     ).toBe('update')
   })
 
-  it('updates an existing session after same-user sign-in', () => {
+  it('conservatively invalidates work for ambiguous changed same-user credentials', () => {
     expect(
       classifySessionEvent(
         'SIGNED_IN',
+        sessionForUser('user-1', 'changed'),
         sessionForUser('user-1'),
-        'user-1',
       ),
     ).toBe('update')
   })
@@ -45,7 +47,7 @@ describe('Supabase session event classification', () => {
       classifySessionEvent(
         'SIGNED_OUT',
         null,
-        'user-1',
+        sessionForUser('user-1'),
       ),
     ).toBe('reset')
   })
@@ -55,7 +57,7 @@ describe('Supabase session event classification', () => {
       classifySessionEvent(
         'SIGNED_IN',
         sessionForUser('user-2'),
-        'user-1',
+        sessionForUser('user-1'),
       ),
     ).toBe('reset')
   })
@@ -65,7 +67,7 @@ describe('Supabase session event classification', () => {
       classifySessionEvent(
         'TOKEN_REFRESHED',
         sessionForUser('user-2'),
-        'user-1',
+        sessionForUser('user-1'),
       ),
     ).toBe('reset')
   })
@@ -85,8 +87,32 @@ describe('Supabase session event classification', () => {
       classifySessionEvent(
         'INITIAL_SESSION',
         sessionForUser('user-1'),
-        'user-1',
+        sessionForUser('user-1'),
       ),
     ).toBe('ignore')
   })
+})
+it('ignores equivalent same-user SIGNED_IN credentials without relying on object identity', () => {
+  const current = sessionForUser('user-1')
+  const next = { ...current, user: { ...current.user } }
+  expect(next === current).toBe(false)
+  expect(classifySessionEvent('SIGNED_IN', next, current)).toBe('ignore')
+})
+
+it.each(['access_token', 'refresh_token'] as const)('keeps ambiguous changed %s credentials conservative', (field) => {
+  const current = sessionForUser('user-1')
+  expect(classifySessionEvent('SIGNED_IN', { ...current, [field]: 'synthetic-changed' }, current)).toBe('update')
+})
+
+it.each(['access_token', 'refresh_token'] as const)('does not treat missing %s values as proof of continuity', (field) => {
+  const current = { ...sessionForUser('user-1'), [field]: '' }
+  expect(classifySessionEvent('SIGNED_IN', { ...current }, current)).toBe('update')
+})
+
+it('does not use equal credentials to override an account mismatch', () => {
+  expect(classifySessionEvent('SIGNED_IN', sessionForUser('user-2'), sessionForUser('user-1'))).toBe('reset')
+})
+
+it('preserves the SDK token-refresh transition despite changed credentials', () => {
+  expect(classifySessionEvent('TOKEN_REFRESHED', sessionForUser('user-1', 'refreshed'), sessionForUser('user-1'))).toBe('update')
 })

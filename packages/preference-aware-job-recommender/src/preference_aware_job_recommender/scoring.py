@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 
 STOP_WORDS = {
@@ -51,6 +51,35 @@ RULE_EXPLANATION_TEMPLATES = {
         "hard_constraint": "与不可妥协要求冲突：{value}",
     },
 }
+
+
+RuleExplanationCode = Literal[
+    "matched_skills", "matched_target_role", "matched_experience",
+    "matched_location", "matched_work_type", "matched_liked_area",
+    "matched_career_goal", "disliked_area", "hard_constraint",
+]
+
+
+class RuleExplanationParameters(TypedDict):
+    value: str
+
+
+class RuleExplanation(TypedDict):
+    """Stable rule event; value is exactly the existing template parameter."""
+
+    code: RuleExplanationCode
+    parameters: RuleExplanationParameters
+
+
+def _format_rule_explanation(
+    code: RuleExplanationCode,
+    value: str,
+    output_language: str,
+    events: list[RuleExplanation] | None,
+) -> str:
+    if events is not None:
+        events.append({"code": code, "parameters": {"value": value}})
+    return RULE_EXPLANATION_TEMPLATES[output_language][code].format(value=value)
 
 
 def _normalize_output_language(
@@ -323,88 +352,80 @@ def _build_positive_reasons(
     matched_career_goals: list[str],
     *,
     output_language: str,
+    events: list[RuleExplanation] | None = None,
 ) -> list[str]:
     """
     Build localized explanation reasons for positive matching factors.
     """
-    templates = (
-        RULE_EXPLANATION_TEMPLATES[
-            output_language
-        ]
-    )
-
     reasons = []
 
     if skill_result["matched_skills"]:
         reasons.append(
-            templates[
-                "matched_skills"
-            ].format(
-                value=", ".join(
-                    skill_result[
-                        "matched_skills"
-                    ]
-                )
+            _format_rule_explanation(
+                "matched_skills",
+                ", ".join(skill_result["matched_skills"]),
+                output_language,
+                events,
             )
         )
 
     if matched_target_roles:
         reasons.append(
-            templates[
-                "matched_target_role"
-            ].format(
-                value=(
-                    matched_target_roles[0]
-                )
+            _format_rule_explanation(
+                "matched_target_role",
+                matched_target_roles[0],
+                output_language,
+                events,
             )
         )
 
     if experience_matches:
         reasons.append(
-            templates[
-                "matched_experience"
-            ].format(
-                value=job_seniority
+            _format_rule_explanation(
+                "matched_experience",
+                job_seniority,
+                output_language,
+                events,
             )
         )
 
     if location_matches:
         reasons.append(
-            templates[
-                "matched_location"
-            ].format(
-                value=job_location
+            _format_rule_explanation(
+                "matched_location",
+                job_location,
+                output_language,
+                events,
             )
         )
 
     if work_type_matches:
         reasons.append(
-            templates[
-                "matched_work_type"
-            ].format(
-                value=job_work_type
+            _format_rule_explanation(
+                "matched_work_type",
+                job_work_type,
+                output_language,
+                events,
             )
         )
 
     if matched_liked_areas:
         reasons.append(
-            templates[
-                "matched_liked_area"
-            ].format(
-                value=(
-                    matched_liked_areas[0]
-                )
+            _format_rule_explanation(
+                "matched_liked_area",
+                matched_liked_areas[0],
+                output_language,
+                events,
             )
         )
 
     if matched_career_goals:
         reasons.append(
-            templates[
-                "matched_career_goal"
-            ].format(
-                value=(
-                    matched_career_goals[0]
-                )
+            _format_rule_explanation(
+                "matched_career_goal",
+                matched_career_goals[0],
+                output_language,
+                events,
             )
         )
 
@@ -416,26 +437,22 @@ def _build_penalties(
     hard_constraint_conflicts: list[str],
     *,
     output_language: str,
+    events: list[RuleExplanation] | None = None,
 ) -> list[str]:
     """
     Build localized explanation messages for penalties.
     """
-    templates = (
-        RULE_EXPLANATION_TEMPLATES[
-            output_language
-        ]
-    )
-
     penalties = []
 
     for disliked_area in (
         matched_disliked_areas
     ):
         penalties.append(
-            templates[
-                "disliked_area"
-            ].format(
-                value=disliked_area
+            _format_rule_explanation(
+                "disliked_area",
+                disliked_area,
+                output_language,
+                events,
             )
         )
 
@@ -443,10 +460,11 @@ def _build_penalties(
         hard_constraint_conflicts
     ):
         penalties.append(
-            templates[
-                "hard_constraint"
-            ].format(
-                value=conflict
+            _format_rule_explanation(
+                "hard_constraint",
+                conflict,
+                output_language,
+                events,
             )
         )
 
@@ -525,7 +543,10 @@ def score_job(
     if hard_constraint_conflicts:
         match_score = min(match_score, 25)
 
+    reason_events: list[RuleExplanation] = []
+    penalty_events: list[RuleExplanation] = []
     reasons = _build_positive_reasons(
+        events=reason_events,
         skill_result=skill_result,
         matched_target_roles=matched_target_roles,
         experience_matches=experience_matches,
@@ -541,6 +562,7 @@ def score_job(
         ),
     )
     penalties = _build_penalties(
+        events=penalty_events,
         matched_disliked_areas=(
             matched_disliked_areas
         ),
@@ -561,6 +583,7 @@ def score_job(
         "reasons": reasons,
         "missing_skills": skill_result["missing_skills"],
         "penalties": penalties,
+        "rule_explanations": {"reasons": reason_events, "penalties": penalty_events},
         "is_rejected_by_constraints": bool(hard_constraint_conflicts),
         "score_breakdown": {
             "positive_score": positive_score,

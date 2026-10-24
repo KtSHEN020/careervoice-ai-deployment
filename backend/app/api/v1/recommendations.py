@@ -88,6 +88,30 @@ class RecommendationSettingsResponse(BaseModel):
     exclude_rejected: bool
 
 
+class RuleExplanationParameters(BaseModel):
+    """The exact string value already exposed in a rule explanation."""
+
+    value: str = Field(strict=True)
+
+
+class RuleExplanationResponse(BaseModel):
+    """Stable template code and parameters; never inferred from prose."""
+
+    code: Literal[
+        "matched_skills", "matched_target_role", "matched_experience",
+        "matched_location", "matched_work_type", "matched_liked_area",
+        "matched_career_goal", "disliked_area", "hard_constraint",
+    ]
+    parameters: RuleExplanationParameters
+
+
+class RuleExplanationsResponse(BaseModel):
+    """Ordered events corresponding to the existing reason/penalty lists."""
+
+    reasons: list[RuleExplanationResponse]
+    penalties: list[RuleExplanationResponse]
+
+
 class RecommendationItemResponse(BaseModel):
     """One structured CareerVoice job recommendation."""
 
@@ -105,6 +129,8 @@ class RecommendationItemResponse(BaseModel):
     )
 
     recommendation_level: str = ""
+
+    rule_explanations: RuleExplanationsResponse | None = None
 
     reasons: list[str] = Field(
         default_factory=list

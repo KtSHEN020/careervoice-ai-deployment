@@ -49,12 +49,14 @@ export interface ProfileExtractionResponse {
 export function extractCareerProfile(
   accessToken: string,
   request: ProfileExtractionRequest,
+  expectedUserId: string,
 ): Promise<ProfileExtractionResponse> {
   return apiRequest<ProfileExtractionResponse>(
     '/api/v1/profile/extract',
     {
       method: 'POST',
       accessToken,
+      expectedUserId: typeof expectedUserId === 'string' ? expectedUserId : null,
       headers: {
         'Content-Type': 'application/json',
       },
@@ -66,6 +68,7 @@ export function extractCareerProfile(
 export function extractCareerProfileFromDocument(
   accessToken: string,
   request: DocumentProfileExtractionRequest,
+  expectedUserId: string,
 ): Promise<ProfileExtractionResponse> {
   const formData = new FormData()
 
@@ -102,6 +105,7 @@ export function extractCareerProfileFromDocument(
     {
       method: 'POST',
       accessToken,
+      expectedUserId: typeof expectedUserId === 'string' ? expectedUserId : null,
       body: formData,
     },
   )
@@ -110,6 +114,7 @@ export function extractCareerProfileFromDocument(
 export function transcribeVoiceRecording(
   accessToken: string,
   request: VoiceTranscriptionRequest,
+  expectedUserId: string,
 ): Promise<VoiceTranscriptionResponse> {
   const formData = new FormData()
 
@@ -129,6 +134,7 @@ export function transcribeVoiceRecording(
     {
       method: 'POST',
       accessToken,
+      expectedUserId: typeof expectedUserId === 'string' ? expectedUserId : null,
       body: formData,
     },
   )

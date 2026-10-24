@@ -4,6 +4,7 @@ import type {
 } from '../api/recommendations'
 import {
   UI_TEXT,
+  localizeRecommendationExplanations,
   type AppLanguage,
 } from '../i18n'
 
@@ -37,6 +38,18 @@ function RecommendationItemCard({
 }: RecommendationItemCardProps) {
   const text =
     UI_TEXT[language].recommendationResults
+
+  const level = Object.hasOwn(text.levels, recommendation.recommendation_level)
+    ? text.levels[recommendation.recommendation_level as keyof typeof text.levels]
+    : text.unclassified
+  const reasons = localizeRecommendationExplanations(
+    recommendation.rule_explanations, 'reasons', recommendation.reasons,
+    recommendation.scoring_method, language,
+  )
+  const penalties = localizeRecommendationExplanations(
+    recommendation.rule_explanations, 'penalties', recommendation.penalties,
+    recommendation.scoring_method, language,
+  )
 
   const scoringMethod =
     recommendation.scoring_method === 'llm'
@@ -86,10 +99,7 @@ function RecommendationItemCard({
       <div className="recommendation-meta">
         {recommendation.recommendation_level && (
           <span className="recommendation-level">
-            {
-              recommendation
-                .recommendation_level
-            }
+            {level}
           </span>
         )}
 
@@ -124,7 +134,7 @@ function RecommendationItemCard({
           </h4>
 
           <ul>
-            {recommendation.reasons.map(
+            {reasons.map(
               (reason, index) => (
                 <li
                   key={`${reason}-${index}`}
@@ -166,7 +176,7 @@ function RecommendationItemCard({
           </summary>
 
           <ul>
-            {recommendation.penalties.map(
+            {penalties.map(
               (penalty, index) => (
                 <li
                   key={`${penalty}-${index}`}

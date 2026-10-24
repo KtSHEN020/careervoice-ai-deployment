@@ -11,7 +11,7 @@ export type SessionEventAction =
 export function classifySessionEvent(
   event: AuthChangeEvent,
   session: Session | null,
-  currentUserId: string | null,
+  currentSession: Session | null,
 ): SessionEventAction {
   if (event === 'SIGNED_OUT') {
     return 'reset'
@@ -26,12 +26,23 @@ export function classifySessionEvent(
 
   // AuthPanel is responsible for authorizing new users.
   // A Supabase session alone does not grant CareerVoice access.
-  if (currentUserId === null || session === null) {
+  if (currentSession === null || session === null) {
     return 'ignore'
   }
 
-  if (session.user.id !== currentUserId) {
+  if (session.user.id !== currentSession.user.id) {
     return 'reset'
+  }
+
+  // Exact credentials identify a reconfirmation; changed credentials remain ambiguous.
+  if (
+    event === 'SIGNED_IN'
+    && currentSession.access_token
+    && currentSession.refresh_token
+    && session.access_token === currentSession.access_token
+    && session.refresh_token === currentSession.refresh_token
+  ) {
+    return 'ignore'
   }
 
   return 'update'

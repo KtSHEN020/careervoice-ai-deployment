@@ -62,12 +62,14 @@ export interface JobSearchResponse {
 export function searchJobs(
   accessToken: string,
   request: JobSearchRequest,
+  expectedUserId: string,
 ): Promise<JobSearchResponse> {
   return apiRequest<JobSearchResponse>(
     '/api/v1/jobs/search',
     {
       method: 'POST',
       accessToken,
+      expectedUserId: expectedUserId ?? null,
       headers: {
         'Content-Type': 'application/json',
       },

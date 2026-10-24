@@ -482,3 +482,34 @@ def test_recommendations_fail_closed_when_service_is_unconfigured() -> None:
             "Recommendation service is unavailable."
         )
     }
+
+def test_rule_metadata_serialization_preserves_original_fields() -> None:
+    from backend.app.api.v1.recommendations import RecommendationItemResponse
+    from preference_aware_job_recommender.scoring import score_job
+
+    profile = career_profile()
+    profile["disliked_areas"] = ["sales", "sales"]
+    job = normalized_job()
+    job["description"] = "sales sales"
+    original = score_job(profile, job)
+    original["scoring_method"] = "rules"
+    model = RecommendationItemResponse.model_validate(original)
+    encoded = model.model_dump(mode="json")
+    for key, value in original.items():
+        assert encoded[key] == value
+    penalties = encoded["rule_explanations"]["penalties"]
+    assert [event["code"] for event in penalties] == [
+        "disliked_area", "disliked_area", "hard_constraint",
+    ]
+    legacy = {key: value for key, value in original.items() if key != "rule_explanations"}
+    assert RecommendationItemResponse.model_validate(legacy).rule_explanations is None
+
+
+def test_llm_api_response_has_no_rule_metadata() -> None:
+    client = create_test_client(FakeRecommendationProvider())
+    response = client.post(
+        "/api/v1/recommendations", json=valid_payload(),
+        headers={"Authorization": "Bearer valid-test-token"},
+    )
+    assert response.status_code == 200
+    assert response.json()["recommendations"][0]["rule_explanations"] is None

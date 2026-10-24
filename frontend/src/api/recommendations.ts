@@ -82,12 +82,14 @@ export interface RecommendationResponse {
 export function generateRecommendations(
   accessToken: string,
   request: RecommendationRequest,
+  expectedUserId: string,
 ): Promise<RecommendationResponse> {
   return apiRequest<RecommendationResponse>(
     '/api/v1/recommendations',
     {
       method: 'POST',
       accessToken,
+      expectedUserId: expectedUserId ?? null,
       headers: {
         'Content-Type': 'application/json',
       },

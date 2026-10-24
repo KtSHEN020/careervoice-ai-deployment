@@ -13,6 +13,7 @@ export class ApiError extends Error {
 
 export interface ApiRequestOptions extends RequestInit {
   accessToken?: string
+  expectedUserId?: string | null
 }
 
 export async function apiRequest<T>(
@@ -25,6 +26,7 @@ export async function apiRequest<T>(
 
   const {
     accessToken,
+    expectedUserId,
     headers,
     ...requestInit
   } = options
@@ -33,7 +35,11 @@ export async function apiRequest<T>(
 
   requestHeaders.set('Accept', 'application/json')
 
-  if (accessToken) {
+  if (expectedUserId !== undefined && !expectedUserId?.trim()) {
+    throw new ApiError('The initiating identity is unavailable.', 401)
+  }
+
+  if (accessToken || expectedUserId !== undefined) {
     // React may hold an older token after Supabase refreshes
     // the session. Resolve the current token before sending
     // an authenticated API request.
@@ -44,6 +50,13 @@ export async function apiRequest<T>(
         'The authentication session is no longer available.',
         401,
       )
+    }
+
+    if (
+      expectedUserId !== undefined
+      && currentSession.user?.id !== expectedUserId
+    ) {
+      throw new ApiError('The authentication identity has changed.', 401)
     }
 
     requestHeaders.set(

@@ -257,6 +257,22 @@ def test_recommendation_api_reaches_real_rule_based_recommender() -> None:
 
     assert recommendation["job_id"] == "job-1"
 
+    assert recommendation["rule_explanations"] == {
+        "reasons": [
+            {"code": code, "parameters": {"value": value}}
+            for code, value in [
+                ("matched_skills", "Python, Git"),
+                ("matched_target_role", "backend developer"),
+                ("matched_experience", "junior"),
+                ("matched_location", "Adelaide"),
+                ("matched_work_type", "hybrid"),
+                ("matched_liked_area", "backend development"),
+                ("matched_career_goal", "software engineering"),
+            ]
+        ],
+        "penalties": [],
+    }
+
     assert (
         recommendation["title"]
         == "Junior Backend Developer"

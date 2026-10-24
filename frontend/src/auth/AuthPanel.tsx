@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
 } from 'react'
@@ -22,6 +23,7 @@ import {
   type CareerVoiceSession,
 } from './careervoice-session'
 import { getCurrentSession } from './session'
+import { getSupabaseClient } from './supabase'
 
 const OTP_RESEND_COOLDOWN_SECONDS = 60
 
@@ -117,6 +119,16 @@ export function AuthPanel({
     setResendCooldown,
   ] = useState(0)
 
+  const attemptVersion = useRef(0)
+  const authorizingUserId = useRef<string | null>(null)
+  const sessionEventVersion = useRef(0)
+  const latestEventSession = useRef<Session | null>(null)
+
+  const beginAttempt = useCallback(() => {
+    const version = ++attemptVersion.current
+    return () => attemptVersion.current === version
+  }, [])
+
   function errorMessage(): string {
     if (error === null) {
       return ''
@@ -156,7 +168,31 @@ export function AuthPanel({
   const authorizeSession = useCallback(
     async (
       supabaseSession: Session,
+      isCurrent: () => boolean,
     ) => {
+      if (!isCurrent()) return
+      authorizingUserId.current = supabaseSession.user.id
+
+      async function sessionIsCurrent() {
+        if (!isCurrent()) return null
+        const eventVersion = sessionEventVersion.current
+        const resolvedSession = await getCurrentSession()
+        if (!isCurrent()) return null
+        const currentSession = sessionEventVersion.current === eventVersion
+          ? resolvedSession : latestEventSession.current
+        if (currentSession?.user.id === supabaseSession.user.id) return currentSession
+
+        // A session lookup can itself finish after an account transition.
+        attemptVersion.current += 1
+        authorizingUserId.current = null
+        setPendingSession(null)
+        setIsSubmitting(false)
+        setError(currentSession === null ? 'expired' : null)
+        setStage('email')
+        onSessionChange(null)
+        return null
+      }
+
       setPendingSession(
         supabaseSession,
       )
@@ -169,12 +205,29 @@ export function AuthPanel({
             supabaseSession,
           )
 
+        if (!await sessionIsCurrent() || !isCurrent()) return
         setPendingSession(null)
 
         onSessionChange(
           careerVoiceSession,
         )
       } catch (authorizationFailure) {
+        const eventVersion = sessionEventVersion.current
+        const currentSession = await sessionIsCurrent()
+        if (!currentSession || !isCurrent()) return
+        const latestSession = sessionEventVersion.current === eventVersion
+          ? currentSession : latestEventSession.current
+        if (latestSession === null || latestSession.user.id !== supabaseSession.user.id) return
+
+        // The API client can refresh before fetch; a changed token makes this failure inconclusive.
+        if (latestSession.access_token !== supabaseSession.access_token) {
+          setPendingSession(latestSession)
+          setError('verifyAccount')
+          setStage('unavailable')
+          onSessionChange(null)
+          return
+        }
+
         const nextError =
           authorizationError(
             authorizationFailure,
@@ -190,6 +243,7 @@ export function AuthPanel({
             // Continue back to the login screen.
           }
 
+          if (!isCurrent()) return
           setPendingSession(null)
           setStage('email')
           onSessionChange(null)
@@ -210,17 +264,45 @@ export function AuthPanel({
   )
 
   useEffect(() => {
-    let active = true
+    const isCurrent = beginAttempt()
+    let unsubscribe = () => {}
 
     async function restoreSession() {
       try {
+        const { data: { subscription } } = getSupabaseClient().auth.onAuthStateChange(
+          (event, session) => {
+            if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'SIGNED_OUT') {
+              sessionEventVersion.current += 1
+              latestEventSession.current = session
+            }
+            const accountChanged = (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED')
+              && authorizingUserId.current !== null
+              && session?.user.id !== authorizingUserId.current
+            if (event !== 'SIGNED_OUT' && !accountChanged) return
+
+            // Invalidate synchronously, before any older promise can resume.
+            attemptVersion.current += 1
+            authorizingUserId.current = null
+            setPendingSession(null)
+            setIsSubmitting(false)
+            setEmail('')
+            setCode('')
+            setCodeSent(false)
+            setResendCooldown(0)
+            if (accountChanged) setError(null)
+            setStage('email')
+            onSessionChange(null)
+          },
+        )
+        unsubscribe = () => subscription.unsubscribe()
         const session =
           await getCurrentSession()
 
-        if (!active) {
+        if (!isCurrent()) {
           return
         }
 
+        setIsSubmitting(false)
         if (session === null) {
           setStage('email')
           onSessionChange(null)
@@ -229,9 +311,10 @@ export function AuthPanel({
 
         await authorizeSession(
           session,
+          isCurrent,
         )
       } catch {
-        if (!active) {
+        if (!isCurrent()) {
           return
         }
 
@@ -244,10 +327,12 @@ export function AuthPanel({
     void restoreSession()
 
     return () => {
-      active = false
+      attemptVersion.current += 1
+      unsubscribe()
     }
   }, [
     authorizeSession,
+    beginAttempt,
     onSessionChange,
   ])
 
@@ -273,6 +358,7 @@ export function AuthPanel({
   ) {
     event.preventDefault()
 
+    const isCurrent = beginAttempt()
     setError(null)
     setCodeSent(false)
 
@@ -291,6 +377,7 @@ export function AuthPanel({
         normalizedEmail,
       )
 
+      if (!isCurrent()) return
       setEmail(normalizedEmail)
       setCode('')
       setCodeSent(true)
@@ -299,9 +386,9 @@ export function AuthPanel({
       )
       setStage('code')
     } catch {
-      setError('sendCode')
+      if (isCurrent()) setError('sendCode')
     } finally {
-      setIsSubmitting(false)
+      if (isCurrent()) setIsSubmitting(false)
     }
   }
 
@@ -310,6 +397,7 @@ export function AuthPanel({
   ) {
     event.preventDefault()
 
+    const isCurrent = beginAttempt()
     setError(null)
 
     const normalizedCode =
@@ -331,11 +419,12 @@ export function AuthPanel({
 
       await authorizeSession(
         session,
+        isCurrent,
       )
     } catch {
-      setError('verifyCode')
+      if (isCurrent()) setError('verifyCode')
     } finally {
-      setIsSubmitting(false)
+      if (isCurrent()) setIsSubmitting(false)
     }
   }
 
@@ -347,6 +436,7 @@ export function AuthPanel({
       return
     }
 
+    const isCurrent = beginAttempt()
     setError(null)
     setCodeSent(false)
     setIsSubmitting(true)
@@ -354,6 +444,7 @@ export function AuthPanel({
     try {
       await requestEmailOtp(email)
 
+      if (!isCurrent()) return
       setCode('')
       setCodeSent(true)
 
@@ -361,13 +452,14 @@ export function AuthPanel({
         OTP_RESEND_COOLDOWN_SECONDS,
       )
     } catch {
-      setError('sendCode')
+      if (isCurrent()) setError('sendCode')
     } finally {
-      setIsSubmitting(false)
+      if (isCurrent()) setIsSubmitting(false)
     }
   }
 
   function handleDifferentEmail() {
+    beginAttempt()
     setEmail('')
     setCode('')
     setCodeSent(false)
@@ -378,6 +470,7 @@ export function AuthPanel({
   }
 
   async function handleRetry() {
+    const isCurrent = beginAttempt()
     setError(null)
     setIsSubmitting(true)
 
@@ -390,6 +483,7 @@ export function AuthPanel({
           await getCurrentSession()
       }
 
+      if (!isCurrent()) return
       if (session === null) {
         setStage('email')
         onSessionChange(null)
@@ -398,22 +492,26 @@ export function AuthPanel({
 
       await authorizeSession(
         session,
+        isCurrent,
       )
     } catch {
+      if (!isCurrent()) return
       setError('verifyAccount')
       setStage('unavailable')
     } finally {
-      setIsSubmitting(false)
+      if (isCurrent()) setIsSubmitting(false)
     }
   }
 
   async function handleSignOut() {
+    const isCurrent = beginAttempt()
     setError(null)
     setIsSubmitting(true)
 
     try {
       await signOutCurrentSession()
 
+      if (!isCurrent()) return
       setPendingSession(null)
       setEmail('')
       setCode('')
@@ -423,9 +521,9 @@ export function AuthPanel({
 
       onSessionChange(null)
     } catch {
-      setError('signOut')
+      if (isCurrent()) setError('signOut')
     } finally {
-      setIsSubmitting(false)
+      if (isCurrent()) setIsSubmitting(false)
     }
   }
 

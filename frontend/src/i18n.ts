@@ -388,6 +388,18 @@ export const UI_TEXT = {
     },
 
     recommendationResults: {
+      levels: {
+        strong_match: 'Strong match', good_match: 'Good match',
+        partial_match: 'Partial match', poor_match: 'Poor match',
+      },
+      unclassified: 'Unclassified match',
+      ruleExplanations: {
+        matched_skills: 'Matches skills: ', matched_target_role: 'Matches target role: ',
+        matched_experience: 'Matches experience level: ', matched_location: 'Matches preferred location: ',
+        matched_work_type: 'Matches preferred work type: ', matched_liked_area: 'Matches liked area: ',
+        matched_career_goal: 'Supports career goal: ', disliked_area: 'Contains disliked area: ',
+        hard_constraint: 'Conflicts with hard constraint: ',
+      },
       kicker: 'Recommendations',
       title: 'Your recommended jobs',
       returned: 'recommendation(s)',
@@ -794,6 +806,18 @@ export const UI_TEXT = {
     },
 
     recommendationResults: {
+      levels: {
+        strong_match: '高度匹配', good_match: '较为匹配',
+        partial_match: '部分匹配', poor_match: '匹配度较低',
+      },
+      unclassified: '匹配等级未知',
+      ruleExplanations: {
+        matched_skills: '匹配技能：', matched_target_role: '匹配目标岗位：',
+        matched_experience: '匹配经验水平：', matched_location: '匹配偏好地区：',
+        matched_work_type: '匹配偏好工作方式：', matched_liked_area: '匹配感兴趣领域：',
+        matched_career_goal: '支持职业目标：', disliked_area: '包含不喜欢的领域：',
+        hard_constraint: '与不可妥协要求冲突：',
+      },
       kicker: '职位推荐',
       title: '为你推荐的职位',
       returned: '个推荐职位',
@@ -836,4 +860,36 @@ export function saveAppLanguage(
     LANGUAGE_STORAGE_KEY,
     language,
   )
+}
+
+export function localizeRecommendationExplanations(
+  metadata: unknown,
+  section: 'reasons' | 'penalties',
+  original: string[],
+  scoringMethod: string,
+  language: AppLanguage,
+): string[] {
+  if (scoringMethod !== 'rules' || !metadata || typeof metadata !== 'object') return original
+  const events = (metadata as Record<string, unknown>)[section]
+  if (!Array.isArray(events) || events.length !== original.length) return original
+  const templates = UI_TEXT[language].recommendationResults.ruleExplanations
+  const rendered: string[] = []
+  for (const event of events) {
+    if (!event || typeof event !== 'object') return original
+    const { code, parameters } = event
+    if (typeof code !== 'string' || !Object.hasOwn(templates, code)) return original
+    const isPenalty = code === 'disliked_area' || code === 'hard_constraint'
+    if (isPenalty !== (section === 'penalties')) return original
+    if (!parameters || typeof parameters !== 'object' || typeof parameters.value !== 'string') return original
+    let value: string = parameters.value
+    if (!value.trim()) return original
+    if (code === 'matched_work_type' || code === 'matched_experience') {
+      const labels = code === 'matched_work_type'
+        ? UI_TEXT[language].jobResults.workTypes : UI_TEXT[language].jobResults.seniority
+      if (!Object.hasOwn(labels, value)) return original
+      value = labels[value as keyof typeof labels]
+    }
+    rendered.push(templates[code as keyof typeof templates] + value)
+  }
+  return rendered
 }

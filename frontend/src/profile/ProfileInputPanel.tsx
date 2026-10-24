@@ -1,10 +1,12 @@
 import {
+  useEffect,
   useRef,
   useState,
   type FormEvent,
 } from 'react'
 
 import { ApiError } from '../api/client'
+import type { RequestLifecycle, RequestTicket } from '../request-lifecycle'
 import {
   extractCareerProfile,
   extractCareerProfileFromDocument,
@@ -24,8 +26,10 @@ import { VoiceRecorder } from './VoiceRecorder'
 interface ProfileInputPanelProps {
   session: CareerVoiceSession
   language: AppLanguage
+  requests: RequestLifecycle
   onProfileExtracted: (
     result: ProfileExtractionResponse,
+    ticket: RequestTicket,
   ) => void
   onUsageChanged: () => void
 }
@@ -83,6 +87,7 @@ function extractionErrorMessage(
 export function ProfileInputPanel({
   session,
   language,
+  requests,
   onProfileExtracted,
   onUsageChanged,
 }: ProfileInputPanelProps) {
@@ -122,8 +127,12 @@ export function ProfileInputPanel({
     setAllowImageRecognition,
   ] = useState(false)
 
-  const [isSubmitting, setIsSubmitting] =
-    useState(false)
+  const [activeRequest, setActiveRequest] =
+    useState<RequestTicket | null>(null)
+  const isSubmitting = activeRequest?.isCurrent() === true
+    && requests.isPending()
+
+  useEffect(() => () => requests.invalidate(), [requests])
 
   const [errorMessage, setErrorMessage] =
     useState('')
@@ -149,6 +158,10 @@ export function ProfileInputPanel({
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault()
+
+    if (requests.isPending()) {
+      return
+    }
 
     setErrorMessage('')
     setStatusMessage('')
@@ -190,15 +203,12 @@ export function ProfileInputPanel({
       }
     }
 
-    setIsSubmitting(true)
-
-    try {
-      const accessToken =
-        session.supabaseSession.access_token
-
-      const result =
+    const accessToken = session.supabaseSession.access_token
+    const expectedUserId = session.supabaseSession.user.id
+    await requests.run(
+      () =>
         inputMode === 'document'
-          ? await extractCareerProfileFromDocument(
+          ? extractCareerProfileFromDocument(
               accessToken,
               {
                 document:
@@ -212,8 +222,9 @@ export function ProfileInputPanel({
                 allow_image_recognition:
                   allowImageRecognition,
               },
+              expectedUserId,
             )
-          : await extractCareerProfile(
+          : extractCareerProfile(
               accessToken,
               {
                 career_preference_text:
@@ -225,24 +236,20 @@ export function ProfileInputPanel({
                 output_language:
                   language,
               },
-            )
-
-      onProfileExtracted(result)
-
-      setStatusMessage(
-        text.success,
-      )
-    } catch (error) {
-      setErrorMessage(
-        extractionErrorMessage(
-          error,
-          language,
-          inputMode,
-        ),
-      )
-    } finally {
-      setIsSubmitting(false)
-    }
+              expectedUserId,
+            ),
+      {
+        onStart: setActiveRequest,
+        onSuccess: (result, ticket) => {
+          onProfileExtracted(result, ticket)
+          setStatusMessage(text.success)
+        },
+        onError: (error) => {
+          setErrorMessage(extractionErrorMessage(error, language, inputMode))
+        },
+        onFinish: () => setActiveRequest(null),
+      },
+    )
   }
 
   return (

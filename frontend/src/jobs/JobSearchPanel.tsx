@@ -1,9 +1,11 @@
 import {
+  useEffect,
   useState,
   type FormEvent,
 } from 'react'
 
 import { ApiError } from '../api/client'
+import type { RequestLifecycle, RequestTicket } from '../request-lifecycle'
 import {
   searchJobs,
   type JobSearchResponse,
@@ -25,6 +27,7 @@ interface JobSearchPanelProps {
   session: CareerVoiceSession
   profile: CareerProfile
   language: AppLanguage
+  requests: RequestLifecycle
   draft: JobSearchDraft
   setDraft: (
     updater: (
@@ -33,6 +36,7 @@ interface JobSearchPanelProps {
   ) => void
   onSearchComplete: (
     result: JobSearchResponse,
+    ticket: RequestTicket,
   ) => void
   onSearchInvalidated: () => void
 }
@@ -69,6 +73,7 @@ export function JobSearchPanel({
   session,
   profile,
   language,
+  requests,
   draft,
   setDraft,
   onSearchComplete,
@@ -78,14 +83,25 @@ export function JobSearchPanel({
     UI_TEXT[language].jobSearch
 
 
-  const [isSubmitting, setIsSubmitting] =
-    useState(false)
+  const [activeRequest, setActiveRequest] =
+    useState<RequestTicket | null>(null)
+  const isSubmitting = activeRequest?.isCurrent() === true
+    && requests.isPending()
+
+  useEffect(() => () => requests.invalidate(), [requests])
 
   const [errorMessage, setErrorMessage] =
     useState('')
 
   const [statusMessage, setStatusMessage] =
     useState('')
+
+  function invalidateSearch() {
+    setErrorMessage('')
+    setStatusMessage('')
+    setActiveRequest(null)
+    onSearchInvalidated()
+  }
 
   function updateRole(
     index: number,
@@ -101,7 +117,7 @@ export function JobSearchPanel({
       ),
     }))
 
-    onSearchInvalidated()
+    invalidateSearch()
   }
 
   function addRole() {
@@ -120,7 +136,7 @@ export function JobSearchPanel({
       ],
     }))
 
-    onSearchInvalidated()
+    invalidateSearch()
   }
 
   function removeRole(
@@ -134,7 +150,7 @@ export function JobSearchPanel({
       ),
     }))
 
-    onSearchInvalidated()
+    invalidateSearch()
   }
 
   async function handleSubmit(
@@ -142,9 +158,12 @@ export function JobSearchPanel({
   ) {
     event.preventDefault()
 
+    if (requests.isPending()) {
+      return
+    }
+
     setErrorMessage('')
     setStatusMessage('')
-    onSearchInvalidated()
 
     const roles =
       normalizeSearchRoles(
@@ -179,54 +198,42 @@ export function JobSearchPanel({
       return
     }
 
-    setIsSubmitting(true)
-
-    try {
-      const result =
-        await searchJobs(
-          session.supabaseSession.access_token,
-          {
-            profile,
-            roles,
-            location:
-              draft.location.trim()
-                || null,
-            max_results_per_role:
-              draft.maxResultsPerRole,
-            source: draft.source,
-            output_language:
-              language,
-          },
-        )
-
-      setDraft((current) => ({
-        ...current,
-        roles: result.settings.roles,
-        location:
-          result.settings.location
-          ?? '',
-        maxResultsPerRole:
-          result.settings
-            .max_results_per_role,
-        source:
-          result.settings.source,
-      }))
-
-      setStatusMessage(
-        text.success,
-      )
-
-      onSearchComplete(result)
-    } catch (error) {
-      setErrorMessage(
-        jobSearchErrorMessage(
-          error,
-          language,
-        ),
-      )
-    } finally {
-      setIsSubmitting(false)
-    }
+    await requests.run(
+      () => searchJobs(
+        session.supabaseSession.access_token,
+        {
+          profile,
+          roles,
+          location:
+            draft.location.trim()
+              || null,
+          max_results_per_role:
+            draft.maxResultsPerRole,
+          source: draft.source,
+          output_language:
+            language,
+        },
+        session.supabaseSession.user.id,
+      ),
+      {
+        onStart: setActiveRequest,
+        onSuccess: (result, ticket) => {
+          setDraft((current) => ticket.isCurrent() ? {
+            ...current,
+            roles: result.settings.roles,
+            location: result.settings.location ?? '',
+            maxResultsPerRole: result.settings.max_results_per_role,
+            source: result.settings.source,
+          } : current)
+          setStatusMessage(text.success)
+          onSearchComplete(result, ticket)
+        },
+        onError: (error) => {
+          setErrorMessage(jobSearchErrorMessage(error, language))
+        },
+        onFinish: () => setActiveRequest(null),
+      },
+    )
   }
 
   return (
@@ -338,7 +345,7 @@ export function JobSearchPanel({
                     event.target.value,
                 }))
 
-                onSearchInvalidated()
+                invalidateSearch()
               }}
             />
 
@@ -371,7 +378,7 @@ export function JobSearchPanel({
                     ),
                 }))
 
-                onSearchInvalidated()
+                invalidateSearch()
               }}
             />
 

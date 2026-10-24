@@ -1,10 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from 'react'
 
 import './App.css'
+
+import type { Session } from '@supabase/supabase-js'
 
 import type {
   CareerProfile,
@@ -46,12 +49,24 @@ import {
 import type { AppStep } from './navigation/app-step'
 import { AppTopbar } from './layout/AppTopbar'
 import { getSupabaseClient } from './auth/supabase'
+import { createWorkflowLifecycle, type RequestTicket } from './request-lifecycle'
 
 import {
   classifySessionEvent,
 } from './auth/session-events'
 
 function App() {
+  const [requests] = useState(createWorkflowLifecycle)
+  const currentSession = useRef<Session | null>(null)
+
+  const invalidateWorkflow = useCallback(() => {
+    requests.invalidateFrom('profile')
+  }, [requests])
+
+  useEffect(() => () => {
+    requests.reset()
+  }, [requests])
+
   const [language, setLanguage] =
     useState<AppLanguage>(
       loadAppLanguage,
@@ -126,6 +141,8 @@ function App() {
 
   const text = UI_TEXT[language]
   const resetAuthenticatedWorkflow = useCallback(() => {
+    requests.reset()
+    currentSession.current = null
     setCareerVoiceSession(null)
     setExtractedProfile(null)
     setProfileConfirmed(false)
@@ -136,7 +153,7 @@ function App() {
     setActiveStep('profile')
     setSidebarOpen(true)
     setSignOutError('')
-  }, [])
+  }, [requests])
 
   const currentUserId =
     careerVoiceSession?.supabaseSession.user.id ?? null
@@ -155,8 +172,9 @@ function App() {
         const action = classifySessionEvent(
           event,
           supabaseSession,
-          currentUserId,
+          currentSession.current,
         )
+        requests.handleSessionEvent(event, action)
 
         if (action === 'reset') {
           // Sign-out or a different Supabase identity.
@@ -169,6 +187,8 @@ function App() {
           action === 'update'
           && supabaseSession !== null
         ) {
+          // Capture before React commits so back-to-back SDK events see the latest credentials.
+          currentSession.current = { ...supabaseSession, user: { ...supabaseSession.user } }
           setCareerVoiceSession((current) => {
             if (
               current === null
@@ -179,7 +199,8 @@ function App() {
             }
 
             if (
-              current.supabaseSession.access_token
+              event !== 'SIGNED_IN'
+              && current.supabaseSession.access_token
               === supabaseSession.access_token
             ) {
               return current
@@ -197,16 +218,26 @@ function App() {
     return () => {
       subscription.unsubscribe()
     }
-  }, [currentUserId, resetAuthenticatedWorkflow])
+  }, [currentUserId, resetAuthenticatedWorkflow, requests])
 
   function handleSessionChange(
     session: CareerVoiceSession | null,
   ) {
+    resetAuthenticatedWorkflow()
     setCareerVoiceSession(session)
 
     if (session !== null) {
+      const supabaseSession = session.supabaseSession
+      currentSession.current = { ...supabaseSession, user: { ...supabaseSession.user } }
       setSidebarOpen(true)
       setActiveStep('profile')
+    }
+  }
+
+  function handleStepChange(nextStep: AppStep) {
+    if (nextStep !== activeStep) {
+      invalidateWorkflow()
+      setActiveStep(nextStep)
     }
   }
 
@@ -220,7 +251,12 @@ function App() {
 
   function handleProfileExtracted(
     result: ProfileExtractionResponse,
+    ticket: RequestTicket,
   ) {
+    if (!ticket.isCurrent()) {
+      return
+    }
+    requests.invalidateFrom('jobs')
     setExtractedProfile(result)
     setJobSearchDraft(
       createJobSearchDraft(result.profile),
@@ -239,6 +275,7 @@ function App() {
   function handleProfileChange(
     profile: CareerProfile,
   ) {
+    invalidateWorkflow()
     setJobSearchDraft(
       createJobSearchDraft(profile),
     )
@@ -264,7 +301,12 @@ function App() {
 
   function handleJobSearchComplete(
     result: JobSearchResponse,
+    ticket: RequestTicket,
   ) {
+    if (!ticket.isCurrent()) {
+      return
+    }
+    requests.invalidateFrom('recommendations')
     setJobSearchResult(result)
     setRecommendationResult(null)
     setRecommendationDraft(
@@ -280,7 +322,11 @@ function App() {
 
   function handleRecommendationComplete(
     result: RecommendationResponse,
+    ticket: RequestTicket,
   ) {
+    if (!ticket.isCurrent()) {
+      return
+    }
     setRecommendationResult(result)
 
     setUsageRefreshKey(
@@ -289,21 +335,19 @@ function App() {
   }
 
   function handleProfileConfirm() {
+    requests.profile.invalidate()
     setProfileConfirmed(true)
   }
 
   async function handleSignOut() {
-    setSignOutError('')
-
-    try {
-      await signOutCurrentSession()
-
-      resetAuthenticatedWorkflow()
-    } catch {
-      setSignOutError(
-        text.app.signOutError,
-      )
-    }
+    await requests.signOut.run(signOutCurrentSession, {
+      onStart: () => {
+        invalidateWorkflow()
+        setSignOutError('')
+      },
+      onSuccess: resetAuthenticatedWorkflow,
+      onError: () => setSignOutError(text.app.signOutError),
+    })
   }
 
   if (careerVoiceSession === null) {
@@ -363,25 +407,11 @@ function App() {
         }
         canOpenJobs={canOpenJobs}
         canOpenMatches={canOpenMatches}
-        onStepChange={setActiveStep}
+        onStepChange={handleStepChange}
         onClose={() => {
           setSidebarOpen(false)
         }}
       />
-
-      {!sidebarOpen && (
-        <button
-          className="sidebar-open-button"
-          type="button"
-          aria-label={text.sidebar.show}
-          title={text.sidebar.show}
-          onClick={() => {
-            setSidebarOpen(true)
-          }}
-        >
-          ☰
-        </button>
-      )}
 
       {sidebarOpen && (
         <button
@@ -395,17 +425,30 @@ function App() {
       )}
 
       <section className="app-content">
-        <AppTopbar
-          session={careerVoiceSession}
-          language={language}
-          signOutError={signOutError}
-          onLanguageChange={
-            handleLanguageChange
-          }
-          onSignOut={() => {
-            void handleSignOut()
-          }}
-        />
+        <div className="app-header">
+          {!sidebarOpen && (
+            <button
+              className="sidebar-open-button"
+              type="button"
+              aria-label={text.sidebar.show}
+              title={text.sidebar.show}
+              onClick={() => {
+                setSidebarOpen(true)
+              }}
+            >
+              ☰
+            </button>
+          )}
+          <AppTopbar
+            session={careerVoiceSession}
+            language={language}
+            signOutError={signOutError}
+            onLanguageChange={handleLanguageChange}
+            onSignOut={() => {
+              void handleSignOut()
+            }}
+          />
+        </div>
 
         <div className="hero">
           <h1 className="sr-only">
@@ -415,6 +458,7 @@ function App() {
           {activeStep === 'profile' && (
             <>
               <ProfileInputPanel
+                requests={requests.profile}
                 session={careerVoiceSession}
                 language={language}
                 onProfileExtracted={
@@ -454,7 +498,7 @@ function App() {
                   type="button"
                   disabled={!canOpenJobs}
                   onClick={() => {
-                    setActiveStep('jobs')
+                    handleStepChange('jobs')
                   }}
                 >
                   {text.navigation.nextToJobs}
@@ -469,6 +513,7 @@ function App() {
             && jobSearchDraft !== null && (
             <>
               <JobSearchPanel
+                requests={requests.jobs}
                 session={careerVoiceSession}
                 profile={extractedProfile.profile}
                 language={language}
@@ -486,6 +531,7 @@ function App() {
                   handleJobSearchComplete
                 }
                 onSearchInvalidated={() => {
+                  requests.invalidateFrom('jobs')
                   setJobSearchResult(null)
                   setRecommendationResult(null)
                   setRecommendationDraft(null)
@@ -507,7 +553,7 @@ function App() {
                   className="secondary-button step-navigation-button"
                   type="button"
                   onClick={() => {
-                    setActiveStep('profile')
+                    handleStepChange('profile')
                   }}
                 >
                   {text.navigation.backToProfile}
@@ -518,7 +564,7 @@ function App() {
                   type="button"
                   disabled={!canOpenMatches}
                   onClick={() => {
-                    setActiveStep('matches')
+                    handleStepChange('matches')
                   }}
                 >
                   {text.navigation.nextToMatches}
@@ -534,6 +580,7 @@ function App() {
             && recommendationDraft !== null && (
             <>
               <RecommendationPanel
+                requests={requests.recommendations}
                 session={careerVoiceSession}
                 profile={extractedProfile.profile}
                 jobs={jobSearchResult.jobs}
@@ -552,6 +599,7 @@ function App() {
                   handleRecommendationComplete
                 }
                 onInvalidated={() => {
+                  requests.invalidateFrom('recommendations')
                   setRecommendationResult(null)
                 }}
               />
@@ -571,7 +619,7 @@ function App() {
                   className="secondary-button step-navigation-button"
                   type="button"
                   onClick={() => {
-                    setActiveStep('jobs')
+                    handleStepChange('jobs')
                   }}
                 >
                   {text.navigation.backToJobs}

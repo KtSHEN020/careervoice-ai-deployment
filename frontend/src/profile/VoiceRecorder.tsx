@@ -5,6 +5,7 @@ import {
 } from 'react'
 
 import { ApiError } from '../api/client'
+import { createRequestLifecycle } from '../request-lifecycle'
 import {
   transcribeVoiceRecording,
 } from '../api/profile'
@@ -108,7 +109,11 @@ function transcriptionErrorMessage(
   return errors.generic
 }
 
-export function VoiceRecorder({
+export function VoiceRecorder(props: VoiceRecorderProps) {
+  return <VoiceRecorderSession key={props.session.supabaseSession.user.id} {...props} />
+}
+
+function VoiceRecorderSession({
   session,
   language,
   transcript,
@@ -122,11 +127,11 @@ export function VoiceRecorder({
   const mediaRecorderRef =
     useRef<MediaRecorder | null>(null)
 
-  const mediaStreamRef =
-    useRef<MediaStream | null>(null)
-
-  const chunksRef =
-    useRef<Blob[]>([])
+  const recordingVersion = useRef(0)
+  const startPending = useRef(false)
+  const cleanupRecording = useRef<(() => void) | null>(null)
+  const [transcriptions] = useState(createRequestLifecycle)
+  const [isStarting, setIsStarting] = useState(false)
 
   const [
     audioBlob,
@@ -154,46 +159,22 @@ export function VoiceRecorder({
   ] = useState('')
 
   useEffect(() => {
-    if (!audioUrl) {
-        return
-    }
+    if (!audioUrl) return
+    return () => URL.revokeObjectURL(audioUrl)
+  }, [audioUrl])
 
-    return () => {
-        URL.revokeObjectURL(
-        audioUrl,
-        )
-    }
-    }, [audioUrl])
-
-  useEffect(() => {
-    return () => {
-        const recorder =
-        mediaRecorderRef.current
-
-        if (
-        recorder !== null
-        && recorder.state !== 'inactive'
-        ) {
-        recorder.stop()
-        }
-
-        mediaStreamRef.current
-        ?.getTracks()
-        .forEach((track) => {
-            track.stop()
-        })
-    }
-    }, [])
-
-  function replaceAudioUrl(
-    blob: Blob,
-  ) {
-    setAudioUrl(
-      URL.createObjectURL(blob),
-    )
-  }
+  useEffect(() => () => {
+    recordingVersion.current += 1
+    startPending.current = false
+    transcriptions.invalidate()
+    cleanupRecording.current?.()
+    cleanupRecording.current = null
+    mediaRecorderRef.current = null
+  }, [transcriptions])
 
   async function handleStartRecording() {
+    if (startPending.current || mediaRecorderRef.current || transcriptions.isPending()) return
+
     setErrorMessage('')
 
     if (
@@ -220,81 +201,75 @@ export function VoiceRecorder({
       return
     }
 
+    const version = ++recordingVersion.current
+    const isCurrent = () => recordingVersion.current === version
+    startPending.current = true
+    setIsStarting(true)
+
     try {
-      const stream =
-        await navigator.mediaDevices
-            .getUserMedia({
-            audio: true,
-            })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      let released = false
+      const releaseStream = () => {
+        if (released) return
+        released = true
+        stream.getTracks().forEach((track) => track.stop())
+      }
+      if (!isCurrent()) {
+        releaseStream()
+        return
+      }
 
-      mediaStreamRef.current =
-      stream
+      // Own the stream before construction/start, which can both throw.
+      cleanupRecording.current = releaseStream
+      const recorder = new MediaRecorder(stream, { mimeType: mediaType })
+      mediaRecorderRef.current = recorder
+      cleanupRecording.current = () => {
+        try {
+          if (recorder.state !== 'inactive') recorder.stop()
+        } catch {
+          // Cleanup must release the stream even if the recorder cannot stop.
+        } finally {
+          releaseStream()
+        }
+      }
+      const chunks: Blob[] = []
+      recorder.addEventListener('dataavailable', (event) => {
+        if (isCurrent() && mediaRecorderRef.current === recorder && event.data.size > 0) {
+          chunks.push(event.data)
+        }
+      })
+      recorder.addEventListener('stop', () => {
+        releaseStream()
+        if (!isCurrent() || mediaRecorderRef.current !== recorder) return
+        mediaRecorderRef.current = null
+        cleanupRecording.current = null
+        const blob = new Blob(chunks, { type: recorder.mimeType || mediaType })
+        setAudioBlob(blob)
+        setAudioUrl(URL.createObjectURL(blob))
+        setIsRecording(false)
+      })
 
-      chunksRef.current = []
-
+      recorder.start()
       setAudioUrl('')
       setAudioBlob(null)
       onTranscriptChange('')
-
-      const recorder =
-        new MediaRecorder(
-          stream,
-          {
-            mimeType: mediaType,
-          },
-        )
-
-      mediaRecorderRef.current =
-        recorder
-
-      recorder.addEventListener(
-        'dataavailable',
-        (event) => {
-          if (event.data.size > 0) {
-            chunksRef.current.push(
-              event.data,
-            )
-          }
-        },
-      )
-
-      recorder.addEventListener(
-        'stop',
-        () => {
-          const blob =
-            new Blob(
-              chunksRef.current,
-              {
-                type:
-                  recorder.mimeType
-                  || mediaType,
-              },
-            )
-
-          mediaStreamRef.current
-            ?.getTracks()
-            .forEach((track) => {
-              track.stop()
-            })
-
-          mediaStreamRef.current =
-            null
-
-          mediaRecorderRef.current =
-            null
-
-          setAudioBlob(blob)
-          replaceAudioUrl(blob)
-          setIsRecording(false)
-        },
-      )
-
-      recorder.start()
       setIsRecording(true)
     } catch {
-      setErrorMessage(
-        text.voiceErrors.microphone,
-      )
+      if (isCurrent()) {
+        recordingVersion.current += 1
+        cleanupRecording.current?.()
+        cleanupRecording.current = null
+        mediaRecorderRef.current = null
+        startPending.current = false
+        setIsStarting(false)
+        setIsRecording(false)
+        setErrorMessage(text.voiceErrors.microphone)
+      }
+    } finally {
+      if (isCurrent()) {
+        startPending.current = false
+        setIsStarting(false)
+      }
     }
   }
 
@@ -306,7 +281,16 @@ export function VoiceRecorder({
       recorder !== null
       && recorder.state !== 'inactive'
     ) {
-      recorder.stop()
+      try {
+        recorder.stop()
+      } catch {
+        recordingVersion.current += 1
+        cleanupRecording.current?.()
+        cleanupRecording.current = null
+        mediaRecorderRef.current = null
+        setIsRecording(false)
+        setErrorMessage(text.voiceErrors.microphone)
+      }
     }
   }
 
@@ -319,43 +303,31 @@ export function VoiceRecorder({
       return
     }
 
+    if (startPending.current || mediaRecorderRef.current || transcriptions.isPending()) return
+
     setErrorMessage('')
-    setIsTranscribing(true)
+    const expectedUserId = session.supabaseSession.user.id
 
-    try {
-      const mediaType =
-        audioBlob.type
-
-      const result =
-        await transcribeVoiceRecording(
-          session.supabaseSession
-            .access_token,
-          {
-            recording: audioBlob,
-            filename:
-              recordingFilename(
-                mediaType,
-              ),
-            output_language:
-              language,
-          },
-        )
-
-      onTranscriptChange(
-        result.text,
-      )
-
-      onUsageChanged()
-    } catch (error) {
-      setErrorMessage(
-        transcriptionErrorMessage(
-          error,
-          language,
-        ),
-      )
-    } finally {
-      setIsTranscribing(false)
-    }
+    await transcriptions.run(
+      () => transcribeVoiceRecording(
+        session.supabaseSession.access_token,
+        {
+          recording: audioBlob,
+          filename: recordingFilename(audioBlob.type),
+          output_language: language,
+        },
+        expectedUserId,
+      ),
+      {
+        onStart: () => setIsTranscribing(true),
+        onSuccess: (result) => {
+          onTranscriptChange(result.text)
+          onUsageChanged()
+        },
+        onError: (error) => setErrorMessage(transcriptionErrorMessage(error, language)),
+        onFinish: () => setIsTranscribing(false),
+      },
+    )
   }
 
   return (
@@ -375,6 +347,7 @@ export function VoiceRecorder({
             type="button"
             disabled={
               disabled
+              || isStarting
               || isTranscribing
             }
             onClick={() => {
@@ -418,6 +391,7 @@ export function VoiceRecorder({
             type="button"
             disabled={
               disabled
+              || isStarting
               || isRecording
               || isTranscribing
             }

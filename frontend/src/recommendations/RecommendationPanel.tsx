@@ -1,9 +1,11 @@
 import {
+  useEffect,
   useState,
   type FormEvent,
 } from 'react'
 
 import { ApiError } from '../api/client'
+import type { RequestLifecycle, RequestTicket } from '../request-lifecycle'
 import type {
   NormalizedJob,
 } from '../api/jobs'
@@ -29,6 +31,7 @@ interface RecommendationPanelProps {
   profile: CareerProfile
   jobs: NormalizedJob[]
   language: AppLanguage
+  requests: RequestLifecycle
 
   draft: RecommendationDraft
   setDraft: (
@@ -39,40 +42,22 @@ interface RecommendationPanelProps {
 
   onComplete: (
     result: RecommendationResponse,
+    ticket: RequestTicket,
   ) => void
   onInvalidated: () => void
 }
 
-function recommendationErrorMessage(
-  error: unknown,
-  language: AppLanguage,
-): string {
-  const text =
-    UI_TEXT[language].recommendations.errors
+type RecommendationErrorKey = keyof typeof UI_TEXT.en.recommendations.errors
 
+function recommendationErrorKey(error: unknown): RecommendationErrorKey {
   if (error instanceof ApiError) {
-    if (error.status === 401) {
-      return text.expired
-    }
-
-    if (error.status === 403) {
-      return text.denied
-    }
-
-    if (error.status === 422) {
-      return text.invalid
-    }
-
-    if (error.status === 429) {
-      return text.quota
-    }
-
-    if (error.status === 503) {
-      return text.unavailable
-    }
+    if (error.status === 401) return 'expired'
+    if (error.status === 403) return 'denied'
+    if (error.status === 422) return 'invalid'
+    if (error.status === 429) return 'quota'
+    if (error.status === 503) return 'unavailable'
   }
-
-  return text.generic
+  return 'generic'
 }
 
 export function RecommendationPanel({
@@ -80,6 +65,7 @@ export function RecommendationPanel({
   profile,
   jobs,
   language,
+  requests,
   draft,
   setDraft,
   onComplete,
@@ -103,17 +89,23 @@ export function RecommendationPanel({
       (_, index) => index + 1,
     )
 
-  const [isSubmitting, setIsSubmitting] =
+  const [activeRequest, setActiveRequest] =
+    useState<RequestTicket | null>(null)
+  const isSubmitting = activeRequest?.isCurrent() === true
+    && requests.isPending()
+
+  useEffect(() => () => requests.invalidate(), [requests])
+
+  const [errorKey, setErrorKey] =
+    useState<RecommendationErrorKey | null>(null)
+
+  const [succeeded, setSucceeded] =
     useState(false)
 
-  const [errorMessage, setErrorMessage] =
-    useState('')
-
-  const [statusMessage, setStatusMessage] =
-    useState('')
-
   function invalidateResult() {
-    setStatusMessage('')
+    setErrorKey(null)
+    setSucceeded(false)
+    setActiveRequest(null)
     onInvalidated()
   }
 
@@ -122,8 +114,12 @@ export function RecommendationPanel({
   ) {
     event.preventDefault()
 
-    setErrorMessage('')
-    setStatusMessage('')
+    if (requests.isPending()) {
+      return
+    }
+
+    setErrorKey(null)
+    setSucceeded(false)
     onInvalidated()
 
     if (
@@ -132,55 +128,43 @@ export function RecommendationPanel({
       || draft.maxResults > MAX_RECOMMENDATIONS
       || draft.maxResults > jobs.length
     ) {
-      setErrorMessage(
-        text.errors.invalidResults,
-      )
+      setErrorKey('invalidResults')
       return
     }
 
-    setIsSubmitting(true)
-
-    try {
-      const result =
-        await generateRecommendations(
-          session.supabaseSession.access_token,
-          {
-            profile,
-            jobs,
-            scorer: draft.scorer,
-            max_results:
-              draft.maxResults,
-            exclude_rejected:
-              draft.excludeRejected,
-            output_language:
-              language,
-          },
-        )
-
-      setDraft(() => ({
-        scorer:
-          result.settings.scorer,
-        maxResults:
-          result.settings.max_results,
-        excludeRejected:
-          result.settings.exclude_rejected,
-      }))
-
-      setStatusMessage(
-        text.success,
-      )
-
-      onComplete(result)
-    } catch (error) {
-      setErrorMessage(
-        recommendationErrorMessage(
-          error,
-          language,
-        ),
-      )
-    } finally {
-      setIsSubmitting(false)
-    }
+    await requests.run(
+      () => generateRecommendations(
+        session.supabaseSession.access_token,
+        {
+          profile,
+          jobs,
+          scorer: draft.scorer,
+          max_results:
+            draft.maxResults,
+          exclude_rejected:
+            draft.excludeRejected,
+          output_language:
+            language,
+        },
+        session.supabaseSession.user.id,
+      ),
+      {
+        onStart: setActiveRequest,
+        onSuccess: (result, ticket) => {
+          setDraft((current) => ticket.isCurrent() ? {
+            scorer: result.settings.scorer,
+            maxResults: result.settings.max_results,
+            excludeRejected: result.settings.exclude_rejected,
+          } : current)
+          setSucceeded(true)
+          onComplete(result, ticket)
+        },
+        onError: (error) => {
+          setErrorKey(recommendationErrorKey(error))
+        },
+        onFinish: () => setActiveRequest(null),
+      },
+    )
   }
 
   return (
@@ -311,15 +295,15 @@ export function RecommendationPanel({
           </span>
         </label>
 
-        {statusMessage && (
+        {succeeded && (
           <p className="profile-message profile-message-success">
-            {statusMessage}
+            {text.success}
           </p>
         )}
 
-        {errorMessage && (
+        {errorKey !== null && (
           <p className="profile-message profile-message-error">
-            {errorMessage}
+            {text.errors[errorKey]}
           </p>
         )}
 
