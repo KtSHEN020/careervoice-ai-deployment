@@ -45,11 +45,19 @@ Run frontend commands from `frontend/`; select the relevant existing Vitest file
 
 ```bash
 npm test -- src/api/client.test.ts
-npm test -- src/auth/session-events.test.ts
+npm test -- src/auth/session-events.test.ts src/request-lifecycle.test.ts
+npm test -- src/App.authorization.component.test.tsx src/App.workflow.component.test.tsx
+npm test -- src/profile/DocumentWorkflow.component.test.tsx src/profile/VoiceRecorder.component.test.tsx
+npm test -- src/recommendations/RecommendationResultsPanel.component.test.tsx src/LanguageToggle.component.test.tsx
 ```
 
-These cover API authentication and session events, not component workflows.
-There is no dedicated component/browser test setup in the audited configuration.
+The API/session/lifecycle files are Node unit tests. `frontend/vitest.config.ts`
+provides a separate jsdom component project using React Testing Library/user-event
+and `src/test/component-setup.ts`. Component fixtures mock SDK/HTTP/media boundaries,
+disable real Supabase initialization and fail unexpected network calls closed.
+They are not manual-browser isolation or proof of visual layout/media compatibility.
+Select current component cases for auth races, stale results, retry recovery,
+document/voice cleanup, language switching and keyboard behavior.
 `npm run lint` already passes `.` to ESLint; appending a filename does not narrow
 that script. Use the existing full lint/build commands when needed.
 
@@ -74,6 +82,23 @@ These tests use fake external boundaries; job-search integration does not contac
 Adzuna. Schema changes also need relevant `tests/test_database_schema.py`,
 `tests/test_runtime_database_security.py`, and `tests/test_admin_quota_schema.py`;
 these inspect SQL text, not a running database.
+
+## Integrated recommender import verification
+
+The current local environment may import an installed package copy instead of the
+changed `packages/` source. Check the actual module path first; do not reinstall
+implicitly. For an existing provisioned environment, from the repository root:
+
+```bash
+uv run --no-sync --offline python -c 'import preference_aware_job_recommender.scoring as m; print(m.__file__)'
+PYTHONPATH="$PWD/packages/preference-aware-job-recommender/src" uv run --no-sync --offline pytest -c pyproject.toml -q packages/preference-aware-job-recommender/tests backend/tests/test_recommendation_api.py backend/tests/test_recommendation_integration.py
+```
+
+Use that source override for comprehensive pytest too when verifying uninstalled
+recommender changes. `--no-sync --offline` avoids dependency changes; it does not
+provide runtime network isolation. Structured explanation changes need producer,
+API serialization, legacy/AI fallback and language-switch tests; do not claim score
+or ranking invariance without evidence.
 
 ## Before proposing a commit
 

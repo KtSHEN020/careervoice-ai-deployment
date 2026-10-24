@@ -57,6 +57,58 @@ penalties, uncertainty, and hard constraints. Missing listing information is
 treated as unknown rather than invented. Adzuna listing URLs may lead to external
 job sites; those destinations are not additional integrated collection APIs.
 
+## Step 8 stabilization and current limitations
+
+The frontend now binds text/document extraction, voice transcription, job search,
+and recommendation POSTs to the initiating Supabase user ID. The shared API client
+checks the current SDK session before dispatch, rejects missing/mismatched identities,
+and uses refreshed credentials for the same user. The expected ID is client-side
+request context, not part of the HTTP payload. Backend authorization and server-side
+usage accounting remain authoritative.
+
+Versioned request tickets and synchronous locks suppress obsolete completion,
+error, and loading callbacks after navigation, supersession or account transitions.
+They do not cancel already dispatched backend work or reverse processing/usage.
+Voice cleanup additionally stops acquired tracks, rejects obsolete permission results,
+and revokes replaced/unmounted audio object URLs. Native microphone and recording
+support still depend on browser permissions and supported formats.
+
+An unchanged failed job-search retry preserves existing jobs and dependent results;
+a successful search, including an empty result set, replaces them. Editing the
+profile or search criteria invalidates dependent results. Recommendation submission
+still clears previous recommendation results; it does not have the same failed-retry
+retention guarantee. Job-search and recommendation draft settings survive supported
+workflow navigation. Raw Profile panel inputs reset when the panel unmounts; this
+does not clear the confirmed career profile used by later workflow steps. Workflow
+results are not persisted across browser reloads.
+
+Rule recommendations include optional ordered `rule_explanations` metadata emitted
+alongside the original strings. The frontend uses it to localize supported rule
+explanations and all four match classifications without reranking or changing scores.
+Recommendation success/error/loading messages follow the current UI language.
+Legacy or unsupported metadata falls back to original text; arbitrary AI-generated
+explanations are not automatically translated when the UI language changes.
+Skills, roles, locations and other free-text parameters retain their original values.
+
+Known limits and remaining verification:
+
+- Standard profile extraction uses fixed keyword dictionaries and can miss explicitly
+  mentioned skills and role details. Review/edit the profile before confirmation.
+- User-ID matching does not distinguish separate same-user login sessions. Equivalent
+  credential reconfirmations and normal refreshes preserve work; ambiguous changed
+  same-user SIGNED_IN credentials conservatively invalidate workflow tickets.
+- The user reported successful Safari workflow, final layout and bilingual recommendation
+  verification. Chrome was not tested in that manual session; this is not a complete
+  browser-compatibility claim.
+- The frontend production build currently reports a chunk over 500 kB. This is a build
+  warning, not a failing check.
+- Listing details remain limited to Adzuna-provided data; full employer pages are not
+  fetched automatically. React result downloads remain unimplemented.
+
+See the [current development handoff](docs/CODEX_PROJECT_CONTEXT.md#current-handoff-step-8f-6-2026-10-24)
+for dated verification evidence and [frontend tests](frontend/README.md#tests-build-and-lint)
+for component-test commands.
+
 ## Components
 
 | Integrated Python component | Role |
@@ -149,8 +201,8 @@ The selected language controls:
 - job-search UI
 - recommendation UI
 - quota display
-- Standard recommendation explanations
-- AI-generated human-readable explanations
+- supported structured rule-generated recommendation explanations at render time
+- the requested generation language for AI-generated explanations
 
 Machine-readable schema keys remain stable in English so the component packages remain compatible.
 
@@ -262,6 +314,29 @@ uv run uvicorn backend.app.main:app --reload
 
 By default, Uvicorn serves the backend at `http://127.0.0.1:8000`. The runtime entry
 point is `backend/app/main.py`; it adapts the integrated services to HTTP.
+Starting the configured application can construct external-service clients, and
+opening the frontend can restore/refresh a Supabase session automatically. These
+commands are not an offline-isolation mechanism.
+
+If an existing environment imports an older installed copy of the integrated
+recommender, first check its import path without displaying environment values:
+
+```bash
+uv run --no-sync --offline python -c 'import preference_aware_job_recommender.scoring as m; print(m.__file__)'
+```
+
+For an already provisioned environment, the following root-directory commands use
+the changed integrated recommender without reinstalling dependencies:
+
+```bash
+PYTHONPATH="$PWD/packages/preference-aware-job-recommender/src" uv run --no-sync --offline pytest -c pyproject.toml -q
+PYTHONPATH="$PWD/packages/preference-aware-job-recommender/src" uv run --no-sync --offline uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+`--no-sync --offline` prevents uv dependency synchronization/network resolution; it
+does not block runtime application-service requests. Starting the backend still
+requires approved test configuration and service access. Do not reinstall packages
+or load secret configuration without the applicable authorization.
 
 ### React frontend
 
@@ -295,6 +370,9 @@ npm run lint
 ```
 
 These run Vitest, TypeScript/Vite compilation, and ESLint respectively.
+Vitest has Node unit tests and React Testing Library/jsdom component tests; its
+synthetic SDK/HTTP/media fixtures do not replace manual browser verification.
+See the [frontend testing guide](frontend/README.md#tests-build-and-lint).
 For frontend dependency changes, also run `npm audit` and review lockfile changes.
 
 From the repository root, check whitespace:

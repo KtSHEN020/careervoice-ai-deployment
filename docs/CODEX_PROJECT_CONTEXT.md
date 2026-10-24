@@ -1,11 +1,93 @@
 # CareerVoice AI — Codex Project Context
 
-**Snapshot date:** 2026-10-16
+**Historical snapshot date:** 2026-10-16
 **Basis:** `careervoice-ai-complete-review.zip`, archived committed tree plus two separately
 included untracked Markdown files.
 **Authority:** The current checked-out source, tests, migrations, and workflow configuration govern
 implemented behavior. This file is a dated orientation aid, not an instruction to make changes.
 `AGENTS.md` contains permanent agent rules.
+
+## Current handoff: Step 8F-6 (2026-10-24)
+
+This section describes the current working tree; sections 1–9 below preserve the
+October 16 orientation/history. Current source remains authoritative. Historical
+findings and roadmap items below are not task authorization or proof of hosted state.
+
+- Branch: `feat/frontend-backend-migration`; HEAD:
+  `99efab3f9dd1bd646eeec7c04a94f79dfc066824`. Step 8 implementation/tests remain
+  uncommitted. No staging, commit, push or deployment has been authorized.
+- The active React/TypeScript/Vite and FastAPI application uses five integrated
+  Python packages. Streamlit and original-package CLI capabilities remain retained.
+  Flow: email OTP plus application authorization → Text/Voice/Document extraction →
+  edit/confirm → multiple profile-derived Adzuna searches → Standard/AI recommendations.
+- Auth attempts and workflow tickets suppress obsolete callbacks across navigation,
+  supersession and account changes. Equivalent credential reconfirmations and normal
+  same-user token refresh preserve work. Ambiguous changed same-user SIGNED_IN
+  credentials invalidate workflow tickets; credential equality is not a full session ID.
+- Text/document extraction, transcription, jobs and recommendation POSTs require
+  initiating Supabase user IDs. The shared client checks the SDK session before fetch
+  and accepts same-user refreshed tokens. This does not distinguish every separate
+  same-user login or replace backend authorization/server-side usage accounting.
+- Failed unchanged-input searches retain jobs and dependent recommendations; input
+  edits invalidate them and successful/empty search responses replace them. Starting
+  recommendation generation still clears previous recommendations. Drafts survive
+  navigation; workflow results do not persist across browser reloads.
+- Voice permission results and recorder events are guarded; stale streams are stopped,
+  and active tracks and replaced/unmounted object URLs are released. Transcription
+  callbacks use tickets. These guards do not cancel backend processing or usage
+  already incurred. Browser permission and recording-format support still matter.
+- Documents retain TXT/DOCX/PDF support, the 5 MiB limit and scanned-PDF recognition
+  opt-in; voice uploads retain the 10 MiB limit. Transcription, scanned recognition
+  and AI-assisted extraction/ranking require external AI access.
+- Rule explanation events are emitted beside existing strings in recommender
+  `scoring.py`, carried through package serialization and optional `rule_explanations`
+  API metadata. Nine codes render in the current UI language; four canonical match
+  classifications have readable labels. Recommendation success/error/loading text
+  also follows the current UI language without reranking. Legacy, unsupported or
+  malformed metadata and AI prose retain original text. Free-text parameters are
+  preserved rather than automatically translated.
+- The hamburger participates in the sticky header layout and language buttons have
+  inset focus-visible indicators. The user reported Safari workflow, final layout
+  and bilingual recommendation verification. Chrome was not tested in that manual
+  session; this does not establish complete browser compatibility.
+- Vitest has Node unit and RTL/user-event/jsdom component projects. Actual components
+  are exercised through synthetic SDK/HTTP/multipart/media boundaries, including
+  bearer-token-owned `/me` responses and deferred race tests. Unexpected transports
+  fail closed; these guards are not a manual-browser sandbox or native rendering proof.
+
+Reported verification from preceding checkpoints, not rerun by this documentation
+checkpoint:
+
+| Evidence | Reported result and scope |
+| --- | --- |
+| Latest frontend tests | 235 passed, zero failed, 11 files after the final status-message correction |
+| Latest frontend build/lint | Passed after that correction; approximately 505.87 kB chunk-size warning |
+| Full Python tests | 739 passed, five SWIG warnings in Step 8F-5C, before the final frontend-only correction |
+| Python Ruff | Passed during Step 8F-5C |
+| npm advisory audit | Zero reported vulnerabilities at Step 8F-5A; advisory data may change |
+| Compatibility differential | Step 8F-5C compared 1,200 score outputs and 600 ranked/filtered documents against its pre-change source; existing fields matched after removing additive metadata |
+
+Known limits: Standard profile extraction uses finite keyword dictionaries and can
+miss explicitly mentioned skills and role details; review/edit before confirmation.
+AI/legacy text does not automatically retranslate. Same-user session identity,
+backend cancellation and reload persistence are limited as above. Adzuna text does
+not prove full employer-posting details. The bundle warning remains non-failing.
+
+Use the current root/frontend READMEs and targeted-validation skill for setup and
+verification commands. The current local uv runtime imports an installed recommender
+copy: inspect its module path and use the documented `PYTHONPATH` override to test/run
+changed integrated source without reinstalling. Do not display secret configuration.
+
+Step 8 supersedes the historical missing-component-tests and failed-search-retention
+findings below. Other runtime error handling, data-quality and roadmap notes remain
+historical follow-up context, not newly reproduced production defects. Step 7 already
+corrected README/import-authority documentation; preserve the older findings below
+as history rather than outstanding README tasks.
+
+Next decision: independently review cumulative tracked/untracked changes, then
+approve logical commits separately. Pages matches pushes updating this feature branch
+and manual dispatch, with no test/lint/audit gate. Render auto-deployment settings,
+deployed code, CORS, migrations and live services remain operator-verification items.
 
 ## 1. Product goal and user flow
 
@@ -129,7 +211,7 @@ Potential editable/install pitfall: when imported Python package files in `.venv
 integrated source changes, inspect installation and, only if needed/approved, use `uv sync
 --reinstall-package careervoice-ai-web-app`.
 
-## 6. Confirmed source-code findings requiring later work
+## 6. Historical source-code findings (2026-10-16)
 
 ### Reliability — Step 22B-3 (after onboarding documentation)
 
@@ -169,9 +251,10 @@ integrated source changes, inspect installation and, only if needed/approved, us
   employer advertisement. Missing duties, salary, schedule or qualifications must remain unknown
   unless supported by collected evidence.
 
-## 7. Documentation and repository consistency — FIRST proposed Codex task
+## 7. Historical documentation findings and first proposed task
 
-**This supersedes the former proposal to implement 22B-3 immediately.** First have Codex perform a
+**Historical October 16 instruction; the documentation checkpoint is complete.**
+This superseded the former proposal to implement 22B-3 immediately. First have Codex perform a
 strictly **read-only, code-grounded documentation audit**, then, after separate approval, a narrowly
 scoped documentation-only update. Only after that should Step 22B-3 code implementation begin.
 
@@ -218,7 +301,8 @@ Do not begin roadmap items without a task-specific authorization.
 
 ## 9. Safe Codex collaboration
 
-For the first task: read `AGENTS.md` and this context; verify actual project path, branch, latest
+Historical first-task guidance, not a new restriction on later authorized work:
+read `AGENTS.md` and this context; verify actual project path, branch, latest
 commit, Git status, and configurations. **Make zero edits**; do not run build/install/tests if they
 might write files, and make no network or billable API calls. Cite code evidence for documentation
 discrepancies, list unresolved operator questions, suggest smallest documentation update, then stop.
