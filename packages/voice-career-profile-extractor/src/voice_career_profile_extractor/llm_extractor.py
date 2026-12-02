@@ -157,6 +157,10 @@ def _build_extraction_instructions(
     )
 
 
+class InvalidModelResponse(RuntimeError):
+    """A provider response could not be used safely."""
+
+
 def extract_career_profile_with_llm(
     text: str,
     *,
@@ -206,7 +210,7 @@ def extract_career_profile_with_llm(
     )
 
     if parsed_profile is None:
-        raise RuntimeError(
+        raise InvalidModelResponse(
             "LLM response did not include a parsed career profile."
         )
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 
 from careervoice_ai_web_app.orchestrator_gateway import (
     Repo4OrchestratorGateway,
@@ -28,6 +29,8 @@ from careervoice_ai_web_app.workflow_service import (
 )
 
 from backend.app.config import BackendSettings
+from backend.app.ollama_recommendation import OllamaRecommendationGateway
+from backend.app.profile_translation import translate_values
 from backend.app.recommendation_service import (
     RecommendationService,
     SupportsRecommendationWorkflow,
@@ -96,6 +99,7 @@ def build_recommendation_service(
     workflow_factory = (
         CareerVoiceRecommendationWorkflowFactory(
             usage_repository=usage_repository,
+            gateway_factory=partial(OllamaRecommendationGateway, settings),
             daily_ai_unit_limit=(
                 settings.daily_ai_unit_limit
             ),
@@ -103,5 +107,6 @@ def build_recommendation_service(
     )
 
     return RecommendationService(
-        workflow_factory=workflow_factory
+        workflow_factory=workflow_factory,
+        translate=partial(translate_values, settings),
     )

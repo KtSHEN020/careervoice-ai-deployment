@@ -1,3 +1,4 @@
+import { isSafeListingUrl, type NormalizedJob } from '../api/jobs'
 import type {
   RecommendationItem,
   RecommendationResponse,
@@ -9,6 +10,7 @@ import {
 } from '../i18n'
 
 interface RecommendationResultsPanelProps {
+  jobs?: NormalizedJob[]
   result: RecommendationResponse
   language: AppLanguage
 }
@@ -26,12 +28,14 @@ function formatScore(
 }
 
 interface RecommendationItemCardProps {
+  job?: NormalizedJob
   recommendation: RecommendationItem
   rank: number
   language: AppLanguage
 }
 
 function RecommendationItemCard({
+  job,
   recommendation,
   rank,
   language,
@@ -39,7 +43,11 @@ function RecommendationItemCard({
   const text =
     UI_TEXT[language].recommendationResults
 
-  const level = Object.hasOwn(text.levels, recommendation.recommendation_level)
+  const isLocal = recommendation.scoring_method === 'qwen'
+  const eligibilityUnverified = isLocal
+    && recommendation.uncertainties.length > 0
+    && !recommendation.is_rejected_by_constraints
+  const level = eligibilityUnverified ? text.eligibilityUnverified : Object.hasOwn(text.levels, recommendation.recommendation_level)
     ? text.levels[recommendation.recommendation_level as keyof typeof text.levels]
     : text.unclassified
   const reasons = localizeRecommendationExplanations(
@@ -54,7 +62,7 @@ function RecommendationItemCard({
   const scoringMethod =
     recommendation.scoring_method === 'llm'
       ? text.aiAssisted
-      : text.standard
+      : recommendation.scoring_method === 'qwen' ? text.localQwen : text.standard
 
   return (
     <article
@@ -80,6 +88,12 @@ function RecommendationItemCard({
           <p className="recommendation-company">
             {recommendation.company}
           </p>
+          {job && <p className="recommendation-company">{job.location}</p>}
+          {job && isSafeListingUrl(job.source_url) && (
+            <a className="job-listing-link" href={job.source_url} target="_blank" rel="noreferrer">
+              {UI_TEXT[language].jobResults.viewListing}
+            </a>
+          )}
         </div>
 
         <div className="recommendation-score-block">
@@ -91,7 +105,7 @@ function RecommendationItemCard({
           </span>
 
           <span className="recommendation-score-label">
-            {text.matchScore}
+            {isLocal ? text.potentialSuitability : text.matchScore}
           </span>
         </div>
       </div>
@@ -214,6 +228,7 @@ function RecommendationItemCard({
 }
 
 export function RecommendationResultsPanel({
+  jobs = [],
   result,
   language,
 }: RecommendationResultsPanelProps) {
@@ -223,7 +238,7 @@ export function RecommendationResultsPanel({
   const scoringMethod =
     result.scoring_method === 'llm'
       ? text.aiAssisted
-      : text.standard
+      : result.scoring_method === 'qwen' ? text.localQwen : text.standard
 
   return (
     <section className="recommendation-results-card">
@@ -297,6 +312,7 @@ export function RecommendationResultsPanel({
                 recommendation={
                   recommendation
                 }
+                job={jobs.find((job) => job.job_id === recommendation.job_id)}
                 rank={index + 1}
                 language={language}
               />

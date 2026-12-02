@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import Protocol, TypeVar
 
 from careervoice_ai_orchestrator import api as orchestrator_api
@@ -124,12 +125,18 @@ class Repo4OrchestratorGateway:
                 ),
                 technical_details=str(error),
             ) from error
+        except TimeoutExpired:
+            raise OrchestrationError(
+                stage=stage, user_message=failure_message, kind="timeout",
+            ) from None
         except CommandRunError as error:
             raise OrchestrationError(
                 stage=stage,
                 user_message=failure_message,
-                technical_details=str(error),
-            ) from error
+                kind={2: "timeout", 3: "invalid_response", 4: "provider_error"}.get(
+                    error.result.return_code, "unavailable"
+                ),
+            ) from None
         except ValueError as error:
             raise OrchestrationError(
                 stage=stage,

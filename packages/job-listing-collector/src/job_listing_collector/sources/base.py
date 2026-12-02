@@ -10,6 +10,14 @@ class SourceError(RuntimeError):
     """Raised when a job source cannot collect job records."""
 
 
+class SourceTimeout(SourceError):
+    """The listing provider timed out."""
+
+
+class InvalidSourceResponse(SourceError):
+    """The listing provider returned invalid data."""
+
+
 class SourceRequest(BaseModel):
     """
     Search request passed to a job listing source adapter.
@@ -60,7 +68,7 @@ class RawJobRecord(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     source: str = Field(min_length=1)
-    source_job_id: str = Field(min_length=1)
+    source_job_id: str = ""
     title: str = Field(min_length=1)
     company: str = Field(min_length=1)
     location: str = Field(min_length=1)

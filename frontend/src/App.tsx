@@ -339,6 +339,12 @@ function App() {
     setProfileConfirmed(true)
   }
 
+  const unresolvedMappings = activeStep === 'jobs'
+    ? jobSearchResult?.unresolved_mappings
+    : activeStep === 'matches'
+      ? recommendationResult?.unresolved_mappings
+      : undefined
+
   async function handleSignOut() {
     await requests.signOut.run(signOutCurrentSession, {
       onStart: () => {
@@ -454,6 +460,12 @@ function App() {
           <h1 className="sr-only">
             CareerVoice AI
           </h1>
+
+          {!!unresolvedMappings?.length && (
+            <p role="status">
+              {text.app.unresolvedMappings} · {unresolvedMappings.join(' · ')}
+            </p>
+          )}
 
           {activeStep === 'profile' && (
             <>
@@ -607,6 +619,7 @@ function App() {
               {recommendationResult !== null && (
                 <RecommendationResultsPanel
                   result={recommendationResult}
+                  jobs={jobSearchResult.jobs}
                   language={language}
                 />
               )}

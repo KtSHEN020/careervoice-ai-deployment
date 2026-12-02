@@ -1,3 +1,4 @@
+import { isSafeListingUrl } from '../api/jobs'
 import type {
   NormalizedJob,
 } from '../api/jobs'
@@ -9,21 +10,6 @@ import {
 interface JobResultsPanelProps {
   jobs: NormalizedJob[]
   language: AppLanguage
-}
-
-function isSafeListingUrl(
-  value: string,
-): boolean {
-  try {
-    const url = new URL(value)
-
-    return (
-      url.protocol === 'http:'
-      || url.protocol === 'https:'
-    )
-  } catch {
-    return false
-  }
 }
 
 export function JobResultsPanel({

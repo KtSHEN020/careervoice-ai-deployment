@@ -26,6 +26,7 @@ export const UI_TEXT = {
     },
 
     app: {
+      unresolvedMappings: 'Kept these values in their original form because no English mapping was available',
       signOut: 'Sign out',
       signingOut: 'Signing out…',
       signOutError: 'Sign out failed. Please try again.',
@@ -303,6 +304,13 @@ export const UI_TEXT = {
           'Your account is not allowed to perform this action.',
         invalid:
           'The job-search settings could not be processed. Check them and try again.',
+        unresolvedCriteria:
+          'Some search roles or the location could not be translated. Enter them in English and try again.',
+        translationBusy: 'Local translation is busy. Wait a moment and retry.',
+        translationInvalid: 'Translation could not be verified. Retry or enter the search criteria in English.',
+        translationUnavailable: 'Local translation is temporarily unavailable. Retry later or enter English search criteria.',
+        providerTimeout: 'The job provider took too long to respond. Please retry.',
+        providerFailure: 'The job provider returned an error. Please retry later.',
         unavailable:
           'Job search is temporarily unavailable.',
         generic:
@@ -353,7 +361,7 @@ export const UI_TEXT = {
       standard: 'Standard',
       aiAssisted: 'AI-assisted',
       standardHelp:
-      'Rule-based ranking. Uses no AI units.',
+      'Local Qwen ranking. Uses no AI units.',
       aiHelp:
       'AI-assisted ranking. Uses 10 AI units per run.',
       maxResults: 'Recommendations to return',
@@ -368,6 +376,10 @@ export const UI_TEXT = {
       success: 'Recommendations generated successfully.',
       returned: 'recommendation(s) returned.',
       errors: {
+        localBusy: 'Local ranking is busy. Please retry shortly.',
+        localTimeout: 'Local ranking timed out. Retry or search for fewer listings.',
+        localInvalid: 'Local ranking returned an incomplete or invalid result. Please retry.',
+        localUnavailable: 'Local ranking is unavailable. Check that Ollama is running with the configured model.',
         invalidResults:
           'The number of recommendations must be between 1 and 10.',
         expired:
@@ -406,10 +418,13 @@ export const UI_TEXT = {
       jobsScored: 'Jobs evaluated',
       jobsScoredWithAi: 'Jobs evaluated with AI',
       rankingMethod: 'Ranking method',
+      localQwen: 'Standard (local Qwen)',
       standard: 'Standard',
       aiAssisted: 'AI-assisted',
       rank: 'Rank',
       matchScore: 'Match score',
+      potentialSuitability: 'Potential suitability',
+      eligibilityUnverified: 'Eligibility unverified',
       reasons: 'Why this job matches',
       missingSkills: 'Missing skills',
       penalties: 'Match concerns',
@@ -446,6 +461,7 @@ export const UI_TEXT = {
     },
 
     app: {
+      unresolvedMappings: '以下内容没有可靠的英文对应项，已保留原文',
       signOut: '退出登录',
       signingOut: '正在退出…',
       signOutError: '退出登录失败，请重试。',
@@ -721,6 +737,13 @@ export const UI_TEXT = {
           '你的账号目前无法执行此操作。',
         invalid:
           '无法处理这些职位搜索设置，请检查后重试。',
+        unresolvedCriteria:
+          '部分岗位或地点无法翻译，请改用英文后重试。',
+        translationBusy: '本地翻译服务繁忙，请稍后重试。',
+        translationInvalid: '无法核实翻译结果，请重试或使用英文搜索条件。',
+        translationUnavailable: '本地翻译暂时不可用，请稍后重试或使用英文搜索条件。',
+        providerTimeout: '职位供应商响应超时，请重试。',
+        providerFailure: '职位供应商返回错误，请稍后重试。',
         unavailable:
           '职位搜索服务暂时不可用。',
         generic:
@@ -771,7 +794,7 @@ export const UI_TEXT = {
       standard: '标准',
       aiAssisted: 'AI 辅助',
       standardHelp:
-      '规则排序，不消耗 AI 单位。',
+      '使用本地 Qwen 排序，不消耗 AI 单位。',
       aiHelp:
       'AI 辅助排序，每次消耗 10 个 AI 单位。',
       maxResults: '返回的推荐数量',
@@ -786,6 +809,10 @@ export const UI_TEXT = {
       success: '职位推荐生成成功。',
       returned: '个推荐职位。',
       errors: {
+        localBusy: '本地排序服务繁忙，请稍后重试。',
+        localTimeout: '本地排序超时，请重试或减少搜索结果数量。',
+        localInvalid: '本地排序返回的结果不完整或无效，请重试。',
+        localUnavailable: '本地排序不可用，请确认 Ollama 正在运行且已安装配置的模型。',
         invalidResults:
           '推荐数量必须在 1 至 10 之间。',
         expired:
@@ -824,10 +851,13 @@ export const UI_TEXT = {
       jobsScored: '已评估职位',
       jobsScoredWithAi: 'AI 已评估职位',
       rankingMethod: '排序方式',
+      localQwen: '标准（本地 Qwen）',
       standard: '标准',
       aiAssisted: 'AI 辅助',
       rank: '排名',
       matchScore: '匹配分数',
+      potentialSuitability: '潜在匹配度',
+      eligibilityUnverified: '任职条件待核实',
       reasons: '推荐原因',
       missingSkills: '缺失技能',
       penalties: '匹配风险',

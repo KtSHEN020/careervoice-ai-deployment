@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Protocol
 
 from preference_aware_job_recommender.config import (
@@ -10,6 +11,9 @@ from preference_aware_job_recommender.models import (
     LLMJobEvaluation,
 )
 from preference_aware_job_recommender.scoring import (
+    constraint_uncertainties,
+    evaluate_hard_constraints,
+    normalize_text,
     get_recommendation_level,
 )
 
@@ -211,77 +215,25 @@ def _hard_constraint_penalty(
     )
 
 
-def _validated_hard_constraint_conflicts(
-    profile: dict[str, Any],
-    conflicts: list[str],
-) -> list[str]:
-    """
-    Keep only conflicts that exactly correspond to profile hard constraints.
-    """
-    value = profile.get(
-        "hard_constraints"
-    )
+_SCHEDULE_CLAIM = re.compile(
+    r"remote|hybrid|work from home|\bwfh\b|远程|混合办公", re.I
+)
+_CONSTRAINT_CLAIM = re.compile(
+    r"hard constraint|non.negotiable|night shift|不可妥协|硬性|夜班", re.I
+)
+_TWO_REMOTE_DAYS = re.compile(
+    r"(?:at least )?(?:two|2) (?:remote days|days (?:of remote work|working remotely|remote))",
+    re.I,
+)
+_EXPLICIT_REMOTE_SCHEDULE = re.compile(
+    r"(?:this role (?:offers|allows) )?(?:at least )?(?:two|2) "
+    r"(?:remote days|days (?:of remote work|working remotely|remote)) per week",
+    re.I,
+)
 
-    if not isinstance(
-        value,
-        list,
-    ):
-        return []
 
-    profile_constraints: dict[
-        str,
-        str,
-    ] = {}
-
-    for item in value:
-        if (
-            not isinstance(
-                item,
-                str,
-            )
-            or not item.strip()
-        ):
-            continue
-
-        cleaned_item = item.strip()
-
-        normalized_item = " ".join(
-            cleaned_item.casefold().split()
-        )
-
-        profile_constraints[
-            normalized_item
-        ] = cleaned_item
-
-    validated: list[str] = []
-
-    for conflict in conflicts:
-        if not isinstance(
-            conflict,
-            str,
-        ):
-            continue
-
-        normalized_conflict = " ".join(
-            conflict.strip().casefold().split()
-        )
-
-        matched_constraint = (
-            profile_constraints.get(
-                normalized_conflict
-            )
-        )
-
-        if (
-            matched_constraint is not None
-            and matched_constraint
-            not in validated
-        ):
-            validated.append(
-                matched_constraint
-            )
-
-    return validated
+class InvalidModelResponse(RuntimeError):
+    """A provider response could not be used safely."""
 
 
 def score_job_with_llm(
@@ -348,21 +300,65 @@ def score_job_with_llm(
     )
 
     if evaluation is None:
-        raise RuntimeError(
+        raise InvalidModelResponse(
             "LLM response did not include a parsed job evaluation."
         )
 
     if evaluation.job_id != job_id:
-        raise RuntimeError(
+        raise InvalidModelResponse(
             "LLM response job_id does not match the evaluated job."
         )
 
-    hard_constraint_conflicts = (
-        _validated_hard_constraint_conflicts(
-            profile,
-            evaluation.hard_constraint_conflicts,
-        )
+    hard_constraint_conflicts, unknown_constraints = evaluate_hard_constraints(profile, job)
+    required = {normalize_text(skill) for skill in job.get("required_skills", [])}
+    applicant_skills = {normalize_text(skill) for skill in profile.get("skills", [])}
+    missing_skills = [
+        skill for skill in evaluation.missing_skills
+        if normalize_text(skill) in required - applicant_skills
+        and normalize_text(skill) != normalize_text(str(job.get("title", "")))
+    ]
+    preferences = profile.get("preferred_work_types", []) + profile.get("hard_constraints", [])
+    remote_days_requested = any(_TWO_REMOTE_DAYS.search(value) for value in preferences)
+    schedule_claimed = remote_days_requested or any(
+        _SCHEDULE_CLAIM.search(value) for value in evaluation.reasons + evaluation.penalties
     )
+    unsupported_skills = {
+        normalize_text(skill) for skill in evaluation.missing_skills
+        if skill not in missing_skills and skill.strip()
+    }
+
+    def supported_explanation(value: str) -> bool:
+        return not (
+            _SCHEDULE_CLAIM.search(value) or _CONSTRAINT_CLAIM.search(value)
+            or any(skill in normalize_text(value) for skill in unsupported_skills)
+        )
+
+    reasons = [
+        value for value in evaluation.reasons
+        if supported_explanation(value)
+    ]
+    uncertainties = evaluation.uncertainties + constraint_uncertainties(
+        unknown_constraints, normalized_language
+    )
+    if schedule_claimed:
+        explicit_schedule = any(
+            _EXPLICIT_REMOTE_SCHEDULE.fullmatch(clause.strip())
+            for clause in re.split(r"[.!?;]", str(job.get("description", "")))
+        )
+        contradicts_schedule = re.search(
+            r"no remote work|remote work (?:is )?(?:unavailable|not allowed|not available)",
+            str(job.get("description", "")), re.I,
+        )
+        if explicit_schedule and remote_days_requested and not contradicts_schedule:
+            reasons.append(
+                "职位说明明确支持每周至少两天远程办公。" if normalized_language == "zh-CN"
+                else "The listing explicitly allows at least two remote days per week."
+            )
+        else:
+            uncertainties.append(
+                "无法核实远程办公条件是否匹配。" if normalized_language == "zh-CN"
+                else "The available listing does not establish remote-work compatibility."
+            )
 
     is_rejected = bool(
         hard_constraint_conflicts
@@ -394,7 +390,7 @@ def score_job_with_llm(
     ]
 
     penalties = _merge_unique(
-        evaluation.penalties
+        [value for value in evaluation.penalties if supported_explanation(value)]
         + hard_constraint_penalties
     )
 
@@ -417,17 +413,17 @@ def score_job_with_llm(
             )
         ),
         "reasons": (
-            evaluation.reasons
+            reasons
         ),
         "missing_skills": (
-            evaluation.missing_skills
+            missing_skills
         ),
         "penalties": penalties,
         "is_rejected_by_constraints": (
             is_rejected
         ),
         "uncertainties": (
-            evaluation.uncertainties
+            _merge_unique(uncertainties)
         ),
         "scoring_method": "llm",
         "score_breakdown": {

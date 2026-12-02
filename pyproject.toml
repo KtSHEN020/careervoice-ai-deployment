@@ -26,11 +26,11 @@ dev = [
 package = false
 
 [tool.uv.sources]
-"careervoice-ai-orchestrator" = { path = "packages/careervoice-ai-orchestrator" }
-"careervoice-ai-web-app" = { path = "packages/careervoice-ai-web-app" }
-"job-listing-collector" = { path = "packages/job-listing-collector" }
-"preference-aware-job-recommender" = { path = "packages/preference-aware-job-recommender" }
-"voice-career-profile-extractor" = { path = "packages/voice-career-profile-extractor" }
+"careervoice-ai-orchestrator" = { path = "packages/careervoice-ai-orchestrator", editable = true }
+"careervoice-ai-web-app" = { path = "packages/careervoice-ai-web-app", editable = true }
+"job-listing-collector" = { path = "packages/job-listing-collector", editable = true }
+"preference-aware-job-recommender" = { path = "packages/preference-aware-job-recommender", editable = true }
+"voice-career-profile-extractor" = { path = "packages/voice-career-profile-extractor", editable = true }
 
 [tool.pytest.ini_options]
 testpaths = [

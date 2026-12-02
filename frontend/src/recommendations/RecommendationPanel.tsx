@@ -51,11 +51,15 @@ type RecommendationErrorKey = keyof typeof UI_TEXT.en.recommendations.errors
 
 function recommendationErrorKey(error: unknown): RecommendationErrorKey {
   if (error instanceof ApiError) {
+    if (error.code === 'local_recommendation_busy') return 'localBusy'
+    if (error.code === 'local_recommendation_timeout') return 'localTimeout'
+    if (error.code === 'local_recommendation_invalid_response') return 'localInvalid'
+    if (error.code === 'local_recommendation_unavailable') return 'localUnavailable'
     if (error.status === 401) return 'expired'
     if (error.status === 403) return 'denied'
     if (error.status === 422) return 'invalid'
     if (error.status === 429) return 'quota'
-    if (error.status === 503) return 'unavailable'
+    if ([502, 503, 504].includes(error.status)) return 'unavailable'
   }
   return 'generic'
 }

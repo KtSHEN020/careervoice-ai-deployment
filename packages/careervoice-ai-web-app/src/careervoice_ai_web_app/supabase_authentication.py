@@ -6,11 +6,13 @@ from typing import Protocol
 
 from supabase import create_client
 from supabase.client import ClientOptions
+from supabase_auth.errors import AuthApiError
 
 from careervoice_ai_web_app.authentication import (
     AuthenticationError,
     AuthenticationSession,
     AuthenticationSessionExpiredError,
+    AuthenticationUnavailableError,
     InvalidLoginCodeError,
 )
 from careervoice_ai_web_app.user_models import (
@@ -204,10 +206,12 @@ class SupabaseAuthenticationService:
             response = self._auth.get_user(
                 normalized_token
             )
-        except Exception as exc:
-            raise AuthenticationError(
-                "Access token is invalid or expired."
-            ) from exc
+        except AuthApiError as exc:
+            if exc.status in (400, 401, 403):
+                raise AuthenticationError("Access token is invalid or expired.") from None
+            raise AuthenticationUnavailableError("Authentication service is unavailable.") from None
+        except Exception:
+            raise AuthenticationUnavailableError("Authentication service is unavailable.") from None
 
         provider_user = getattr(
             response,

@@ -3,6 +3,9 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from openai import APIError, APIResponseValidationError, APITimeoutError
+from pydantic import ValidationError
+
 from voice_career_profile_extractor.audio_recorder import (
     record_microphone_to_wav,
 )
@@ -15,6 +18,7 @@ from voice_career_profile_extractor.exporters import (
 )
 from voice_career_profile_extractor.extractor import extract_career_profile
 from voice_career_profile_extractor.llm_extractor import (
+    InvalidModelResponse,
     SUPPORTED_OUTPUT_LANGUAGES,
     extract_career_profile_with_llm,
 )
@@ -157,11 +161,21 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     text = _load_input_text(args)
-    profile = _extract_profile(
-        text,
-        args.extractor,
-        args.output_language,
-    )
+    try:
+        profile = _extract_profile(
+            text,
+            args.extractor,
+            args.output_language,
+        )
+    except APITimeoutError:
+        print("Profile provider timed out.")
+        return 2
+    except (APIResponseValidationError, InvalidModelResponse, ValidationError):
+        print("Profile provider returned an invalid response.")
+        return 3
+    except APIError:
+        print("Profile provider is unavailable.")
+        return 1
     _output_profile(profile, args.output)
 
     return 0

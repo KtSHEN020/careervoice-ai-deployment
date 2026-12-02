@@ -13,6 +13,7 @@ from fastapi.security import (
 from careervoice_ai_web_app.authentication import (
     AccessTokenAuthenticationService,
     AuthenticationError,
+    AuthenticationUnavailableError,
 )
 from careervoice_ai_web_app.user_access import (
     UserAccessError,
@@ -66,6 +67,8 @@ class CareerVoiceCurrentUserResolver:
                     access_token
                 )
             )
+        except AuthenticationUnavailableError:
+            raise CurrentUserResolverUnavailableError("Authentication service is unavailable.") from None
         except AuthenticationError as exc:
             raise InvalidAccessTokenError(
                 "Access token could not be authenticated."

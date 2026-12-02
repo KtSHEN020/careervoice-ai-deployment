@@ -11,6 +11,8 @@ export type RecommendationScorer =
   | 'rules'
   | 'llm'
 
+type RecommendationMethod = RecommendationScorer | 'qwen'
+
 export interface RecommendationRequest {
   profile: CareerProfile
   jobs: NormalizedJob[]
@@ -42,7 +44,7 @@ export interface RecommendationItem {
 
   is_rejected_by_constraints: boolean
 
-  scoring_method: RecommendationScorer
+  scoring_method: RecommendationMethod
 
   score_breakdown: Record<
     string,
@@ -58,6 +60,7 @@ export interface RecommendationItem {
 }
 
 export interface RecommendationResponse {
+  unresolved_mappings?: string[]
   settings: RecommendationSettings
 
   recommendations: RecommendationItem[]
@@ -74,7 +77,7 @@ export interface RecommendationResponse {
 
   total_recommendations_returned: number
 
-  scoring_method: RecommendationScorer
+  scoring_method: RecommendationMethod
 
   output_language: OutputLanguage
 }

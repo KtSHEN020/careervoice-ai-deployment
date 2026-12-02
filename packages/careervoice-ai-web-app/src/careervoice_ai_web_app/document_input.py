@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 from docx import Document
 from pypdf import PdfReader
+
+from careervoice_ai_web_app.public_limits import MAX_CAREER_TEXT_CHARACTERS
 
 MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
 
@@ -16,6 +20,17 @@ SUPPORTED_DOCUMENT_SUFFIXES = {
     ".pdf": "pdf",
     ".docx": "docx",
 }
+
+def document_limit(name: str, default: int) -> int:
+    """Read one optional document-processing ceiling."""
+    try:
+        limit = int(os.getenv(name, str(default)))
+    except ValueError:
+        raise ValueError(f"{name} must be a positive integer.") from None
+    if limit < 1:
+        raise ValueError(f"{name} must be a positive integer.")
+    return limit
+
 
 class NoReadablePdfTextError(ValueError):
     """Raised when a PDF has pages but no extractable text layer."""
@@ -72,6 +87,8 @@ def extract_document_text(
 
     normalized_text = _normalize_text(extracted_text)
 
+    _check_text_budget(len(normalized_text))
+
     if not normalized_text:
         if document_type == "pdf":
             raise NoReadablePdfTextError(
@@ -113,7 +130,10 @@ def _extract_pdf(content: bytes) -> str:
             "Password-protected PDFs are not supported."
         )
 
+    if len(reader.pages) > document_limit("CAREERVOICE_MAX_DOCUMENT_PAGES", 30):
+        raise ValueError("The PDF has too many pages.")
     page_text: list[str] = []
+    text_length = 0
 
     for page in reader.pages:
         try:
@@ -124,6 +144,8 @@ def _extract_pdf(content: bytes) -> str:
             ) from error
 
         if text:
+            text_length += len(text) + (2 if page_text else 0)
+            _check_text_budget(text_length)
             page_text.append(text)
 
     return "\n\n".join(page_text)
@@ -132,6 +154,16 @@ def _extract_pdf(content: bytes) -> str:
 def _extract_docx(content: bytes) -> str:
     """Extract paragraphs and table text from a DOCX document."""
     try:
+        with ZipFile(BytesIO(content)) as archive:
+            entries = archive.infolist()
+            if len(entries) > 512 or sum(entry.file_size for entry in entries) > document_limit(
+                "CAREERVOICE_MAX_DOCX_EXPANDED_BYTES", 16 * 1024 * 1024,
+            ):
+                raise ValueError("The DOCX expanded content exceeds the processing limit.")
+    except (BadZipFile, OSError) as error:
+        raise ValueError("The DOCX file could not be opened.") from error
+
+    try:
         document = Document(BytesIO(content))
     except Exception as error:
         raise ValueError(
@@ -139,10 +171,17 @@ def _extract_docx(content: bytes) -> str:
         ) from error
 
     sections: list[str] = []
+    text_length = 0
+
+    def append_section(value: str) -> None:
+        nonlocal text_length
+        text_length += len(value) + bool(sections)
+        _check_text_budget(text_length)
+        sections.append(value)
 
     for paragraph in document.paragraphs:
         if paragraph.text.strip():
-            sections.append(paragraph.text)
+            append_section(paragraph.text)
 
     for table in document.tables:
         for row in table.rows:
@@ -153,9 +192,14 @@ def _extract_docx(content: bytes) -> str:
             ]
 
             if cell_values:
-                sections.append(" | ".join(cell_values))
+                append_section(" | ".join(cell_values))
 
     return "\n".join(sections)
+
+
+def _check_text_budget(length: int) -> None:
+    if length > document_limit("CAREERVOICE_MAX_DOCUMENT_TEXT", MAX_CAREER_TEXT_CHARACTERS):
+        raise ValueError("The document contains too much text.")
 
 
 def _normalize_text(text: str) -> str:

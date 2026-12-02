@@ -244,7 +244,7 @@ class RecommendationDocument:
 
         normalized_scoring_method = scoring_method.strip().lower()
 
-        if normalized_scoring_method not in SUPPORTED_RECOMMENDATION_SCORERS:
+        if normalized_scoring_method not in (*SUPPORTED_RECOMMENDATION_SCORERS, "qwen"):
             raise ValueError(
                 "Recommendation output contains an unsupported "
                 "scoring method."

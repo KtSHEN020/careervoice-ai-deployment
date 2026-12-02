@@ -118,4 +118,4 @@ def run_profile_extraction(
     if config.input_mode == "voice" and isinstance(command_runner, CommandRunner):
         return command_runner.run_interactive(command)
 
-    return command_runner.run(command)
+    return command_runner.run(command, timeout_seconds=90)

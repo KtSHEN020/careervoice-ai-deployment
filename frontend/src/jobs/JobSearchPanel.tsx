@@ -49,6 +49,13 @@ function jobSearchErrorMessage(
     UI_TEXT[language].jobSearch.errors
 
   if (error instanceof ApiError) {
+    if (error.code === 'translation_busy') return text.translationBusy
+    if (error.code === 'translation_invalid_response') return text.translationInvalid
+    if (error.code === 'translation_timeout' || error.code === 'translation_unavailable') {
+      return text.translationUnavailable
+    }
+    if (error.code === 'timeout') return text.providerTimeout
+    if (error.status === 502) return text.providerFailure
     if (error.status === 401) {
       return text.expired
     }
@@ -58,6 +65,9 @@ function jobSearchErrorMessage(
     }
 
     if (error.status === 422) {
+      if (error.code === 'unresolved_search_criteria') {
+        return [text.unresolvedCriteria, ...error.unresolvedMappings].join(" · ")
+      }
       return text.invalid
     }
 

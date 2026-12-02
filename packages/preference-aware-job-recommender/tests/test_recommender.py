@@ -158,3 +158,13 @@ def test_recommend_jobs_can_exclude_rejected_jobs() -> None:
 def test_recommend_jobs_rejects_negative_max_results() -> None:
     with pytest.raises(ValueError, match="max_results"):
         recommend_jobs(profile={}, jobs=[], max_results=-1, scorer="rules")
+
+def test_openai_shortlist_prioritizes_unresolved_over_confirmed_conflicts():
+    from preference_aware_job_recommender.recommender import _select_llm_candidate_jobs
+
+    profile = {"hard_constraints": ["No night shifts"]}
+    jobs = [{"job_id": str(index), "description": "Night shifts required."} for index in range(10)]
+    jobs.append({"job_id": "unknown", "description": "Schedule unspecified."})
+    shortlist = _select_llm_candidate_jobs(profile, jobs)
+    assert len(shortlist) == 10
+    assert shortlist[0]["job_id"] == "unknown"

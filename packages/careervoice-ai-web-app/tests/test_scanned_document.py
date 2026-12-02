@@ -90,3 +90,13 @@ def test_large_scanned_pdf_is_rejected() -> None:
         match="supports up to",
     ):
         render_pdf_pages(content)
+
+def test_raster_limit_precedes_pixmap_allocation(monkeypatch):
+    monkeypatch.setenv("CAREERVOICE_MAX_SCANNED_PIXELS_PER_PAGE", "100")
+
+    def reject_render(*args, **kwargs):
+        pytest.fail("pixmap allocated before dimension check")
+
+    monkeypatch.setattr(fitz.Page, "get_pixmap", reject_render)
+    with pytest.raises(ValueError, match="rendering limit"):
+        render_pdf_pages(_create_pdf_bytes(pages=1))

@@ -3,10 +3,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import UUID
 
+import httpx
 from fastapi.testclient import TestClient
+from job_listing_collector import cli
+from job_listing_collector.sources.adzuna import AdzunaSource
 
+from careervoice_ai_orchestrator.command_runner import CommandResult, CommandRunError, CommandRunner
 from careervoice_ai_orchestrator.models import (
     WorkflowConfig,
 )
@@ -295,3 +300,112 @@ def test_job_search_api_reaches_real_careervoice_workflow() -> None:
     assert usage_recorder.users_seen == [
         user
     ]
+
+
+def test_bilingual_profiles_send_equivalent_adzuna_requests_and_refresh_after_edits(monkeypatch):
+    provider_requests = []
+    provider_failure = None
+    translate = Mock(side_effect=lambda keys: {
+        key: "Embedded Software Developer"
+        for key in keys if key == ("target_roles", "嵌入式系统软件开发")
+    })
+    usage_recorder = FakeJobSearchUsageRecorder()
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        provider_requests.append((request.url.path, dict(request.url.params)))
+        if provider_failure == "timeout":
+            raise httpx.ReadTimeout("private provider details")
+        if provider_failure == "invalid_response":
+            return httpx.Response(200, json={"results": "invalid"})
+        if provider_failure == "provider_error":
+            return httpx.Response(503)
+        return httpx.Response(200, json={"results": [{
+            "id": "1",
+            "title": "Backend Developer",
+            "redirect_url": "https://example.invalid/job/1",
+            "description": "Develop Python services.",
+        }]})
+
+    def run_collector(self, command, *, timeout_seconds):
+        assert timeout_seconds == 40
+        assert command[0] == "job-collect"
+        result = CommandResult(tuple(command), cli.main(command[1:]), "", "")
+        if result.return_code:
+            raise CommandRunError(result)
+        return result
+
+    monkeypatch.setattr(CommandRunner, "run", run_collector)
+    with httpx.Client(transport=httpx.MockTransport(respond)) as transport:
+        adapter = AdzunaSource("test-id", "test-key", client=transport)
+        monkeypatch.setattr(cli, "create_source", lambda name: adapter)
+        client = TestClient(create_app(
+            settings=BackendSettings(environment="test"),
+            current_user_resolver=FakeCurrentUserResolver(create_user()),
+            job_search_provider=JobSearchService(
+                workflow_factory=CareerVoiceJobSearchWorkflowFactory(),
+                usage_recorder=usage_recorder,
+                translate=translate,
+            ),
+        ))
+
+        def search(roles, location, language, *, confirmed_roles=None, status=200):
+            response = client.post(
+                "/api/v1/jobs/search",
+                headers={"Authorization": "Bearer valid-test-token"},
+                json={
+                    "profile": {
+                        **career_profile(),
+                        "target_roles": confirmed_roles if confirmed_roles is not None else roles,
+                        "preferred_locations": [location],
+                    },
+                    "roles": roles,
+                    "location": location,
+                    "max_results_per_role": 5,
+                    "output_language": language,
+                },
+            )
+            assert response.status_code == status, response.text
+            return response.json()
+
+        english = search(["Junior Software Developer", "Backend Developer", "Python Backend Developer"], "Adelaide", "zh-CN")
+        chinese = search(["初级软件开发", "后端开发", "Python 后端开发"], "阿德莱德", "en")
+        assert provider_requests[:3] == provider_requests[3:6]
+        assert [(params["what"], params["where"]) for _, params in provider_requests[:3]] == [
+            ("junior software developer", "Adelaide"),
+            ("backend developer", "Adelaide"),
+            ("python backend developer", "Adelaide"),
+        ]
+        assert len(english["jobs"]) == len(chinese["jobs"]) == 1
+        assert english["jobs"][0]["job_id"] == chinese["jobs"][0]["job_id"]
+        assert chinese["settings"]["roles"] == ["初级软件开发", "后端开发", "Python 后端开发"]
+        assert chinese["settings"]["location"] == "阿德莱德"
+        assert chinese["unresolved_mappings"] == []
+
+        edited = search(["数据分析师"], "阿德莱德", "zh-CN")
+        assert provider_requests[-1][1]["what"] == "data analyst"
+        assert edited["settings"]["roles"] == ["数据分析师"]
+        translate.assert_not_called()
+
+        manual = search(["嵌入式系统软件开发"], "阿德莱德", "en", confirmed_roles=[])
+        assert manual["settings"]["roles"] == ["嵌入式系统软件开发"]
+        translate.assert_called_once_with([("target_roles", "嵌入式系统软件开发")])
+        search(["Embedded Software Developer"], "Adelaide", "zh-CN")
+        assert provider_requests[-1] == provider_requests[-2]
+        request_count = len(provider_requests)
+        usage_count = len(usage_recorder.users_seen)
+        unresolved = search(["嵌入式系统软件开发", "星河项目顾问"], "阿德莱德", "zh-CN", status=422)
+        assert unresolved["detail"] == {
+            "code": "unresolved_search_criteria",
+            "unresolved_mappings": ["星河项目顾问"],
+            "criteria": [{"field": "roles", "index": 1}],
+            "message": "请将无法翻译的岗位或地点改为英文后重试。",
+        }
+        assert len(provider_requests) == request_count
+        assert len(usage_recorder.users_seen) == usage_count
+
+
+        for provider_failure, status in [("timeout", 504), ("invalid_response", 502), ("provider_error", 502)]:
+            failed = search(["Backend Developer"], "Adelaide", "en", status=status)
+            assert failed["detail"]["code"] == provider_failure
+            assert "private provider details" not in str(failed)
+        assert len(usage_recorder.users_seen) == usage_count

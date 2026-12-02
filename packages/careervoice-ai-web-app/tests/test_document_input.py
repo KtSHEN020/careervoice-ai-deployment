@@ -201,3 +201,36 @@ def test_password_protected_pdf_is_rejected(
             filename="protected.pdf",
             content=b"fake-pdf-content",
         )
+
+def test_docx_expansion_is_rejected_before_document_parser(monkeypatch):
+    from zipfile import ZipFile
+
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        archive.writestr("word/document.xml", b"x" * 20)
+    monkeypatch.setenv("CAREERVOICE_MAX_DOCX_EXPANDED_BYTES", "10")
+    monkeypatch.setattr(document_input, "Document", lambda _: pytest.fail("decoded before size check"))
+    with pytest.raises(ValueError, match="expanded content"):
+        extract_document_text(filename="fixture.docx", content=buffer.getvalue())
+
+
+def test_txt_text_ceiling_is_configurable(monkeypatch):
+    monkeypatch.setenv("CAREERVOICE_MAX_DOCUMENT_TEXT", "4")
+    with pytest.raises(ValueError, match="too much text"):
+        extract_document_text(filename="fixture.txt", content=b"Python developer")
+
+
+def test_pdf_page_limit_precedes_page_iteration(monkeypatch):
+    from types import SimpleNamespace
+
+    class Pages:
+        def __len__(self):
+            return 3
+
+        def __iter__(self):
+            pytest.fail("visited page before count check")
+
+    monkeypatch.setenv("CAREERVOICE_MAX_DOCUMENT_PAGES", "2")
+    monkeypatch.setattr(document_input, "PdfReader", lambda _: SimpleNamespace(is_encrypted=False, pages=Pages()))
+    with pytest.raises(ValueError, match="too many pages"):
+        extract_document_text(filename="fixture.pdf", content=b"synthetic")

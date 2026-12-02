@@ -109,7 +109,9 @@ def _select_llm_candidate_jobs(
 
     ranked_candidates = sorted(
         scored_candidates,
-        key=lambda candidate: _ranking_key(candidate[1]),
+        key=lambda candidate: (
+            not candidate[1]["is_rejected_by_constraints"], *_ranking_key(candidate[1])
+        ),
         reverse=True,
     )
 

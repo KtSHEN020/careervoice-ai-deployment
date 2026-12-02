@@ -1,60 +1,48 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit, urlunsplit
 
 from job_listing_collector.models import NormalizedJob
 
 
 def deduplicate_jobs(jobs: list[NormalizedJob]) -> list[NormalizedJob]:
-    """
-    Remove duplicate normalized jobs while preserving first occurrence.
-
-    Deduplication uses source_url first because it is the strongest traceable
-    source identity. If source_url is missing or unusable, it falls back to
-    title + company + location.
-    """
+    """Deduplicate by provider identity while keeping the first original row."""
     seen_keys: set[str] = set()
     unique_jobs: list[NormalizedJob] = []
-
     for job in jobs:
         key = build_deduplication_key(job)
-
-        if key in seen_keys:
-            continue
-
-        seen_keys.add(key)
-        unique_jobs.append(job)
-
+        if key not in seen_keys:
+            seen_keys.add(key)
+            unique_jobs.append(job)
     return unique_jobs
 
 
 def build_deduplication_key(job: NormalizedJob) -> str:
-    """
-    Build a stable deduplication key for a normalized job.
-    """
-    source_url_key = normalize_key_part(job.source_url)
+    job_id = job.job_id.strip()
+    source = job.source.strip().casefold()
+    if job_id and job_id not in {"unknown", f"{source}_unknown"}:
+        return f"id:{source}:{job_id}"
 
-    if source_url_key:
-        return f"url:{source_url_key}"
+    url = normalize_listing_url(job.source_url)
+    if url:
+        return f"url:{url}"
 
-    title = normalize_key_part(job.title)
-    company = normalize_key_part(job.company)
-    location = normalize_key_part(job.location)
-
-    return f"job:{title}|{company}|{location}"
+    return "job:" + "|".join(
+        normalize_key_part(part) for part in (job.title, job.company, job.location)
+    )
 
 
 def normalize_key_part(value: str) -> str:
-    """
-    Normalize text for deduplication comparison.
+    return re.sub(r"\s+", " ", value.strip().casefold().rstrip("/"))
 
-    This makes comparison less sensitive to capitalization, whitespace,
-    punctuation, and trailing slashes in URLs.
-    """
-    normalized_value = value.strip().lower()
-    normalized_value = normalized_value.rstrip("/")
-    normalized_value = re.sub(r"\s+", " ", normalized_value)
-    normalized_value = re.sub(r"[^a-z0-9:/._?=&%-]+", " ", normalized_value)
-    normalized_value = re.sub(r"\s+", " ", normalized_value)
 
-    return normalized_value.strip()
+
+def normalize_listing_url(value: str) -> str:
+    try:
+        url = urlsplit(value.strip())
+        if url.scheme in {"http", "https"} and url.hostname:
+            return urlunsplit((url.scheme, url.netloc.lower(), url.path, url.query, ""))
+    except ValueError:
+        pass
+    return ""

@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import fitz
 
+from careervoice_ai_web_app.document_input import document_limit
+
 MAX_SCANNED_PDF_PAGES = 5
 PDF_RENDER_SCALE = 1.5
 
@@ -51,7 +53,7 @@ def render_pdf_pages(
                 "The uploaded PDF does not contain any pages."
             )
 
-        if page_count > MAX_SCANNED_PDF_PAGES:
+        if page_count > min(MAX_SCANNED_PDF_PAGES, document_limit("CAREERVOICE_MAX_DOCUMENT_PAGES", 30)):
             raise ValueError(
                 "Image-based PDF recognition currently supports "
                 f"up to {MAX_SCANNED_PDF_PAGES} pages."
@@ -64,8 +66,13 @@ def render_pdf_pages(
 
         pages: list[RenderedDocumentPage] = []
 
+        max_pixels = document_limit("CAREERVOICE_MAX_SCANNED_PIXELS_PER_PAGE", 6_000_000)
         for index in range(page_count):
             page = document.load_page(index)
+
+            bounds = (page.rect * matrix).irect
+            if bounds.width * bounds.height > max_pixels:
+                raise ValueError("A scanned PDF page exceeds the rendering limit.")
 
             pixmap = page.get_pixmap(
                 matrix=matrix,

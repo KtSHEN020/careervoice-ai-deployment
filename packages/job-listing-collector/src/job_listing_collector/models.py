@@ -35,6 +35,12 @@ class NormalizedJob(BaseModel):
     title: str = Field(min_length=1)
     company: str = Field(min_length=1)
     location: str = Field(min_length=1)
+    adzuna_contract_time: Literal["full_time", "part_time"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
+    adzuna_contract_type: Literal["permanent", "contract", "casual"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
     work_type: WorkType
     seniority: Seniority
     description: str = Field(min_length=1)

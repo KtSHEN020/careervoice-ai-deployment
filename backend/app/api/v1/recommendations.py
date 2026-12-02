@@ -153,6 +153,7 @@ class RecommendationItemResponse(BaseModel):
     scoring_method: Literal[
         "rules",
         "llm",
+        "qwen",
     ]
 
     score_breakdown: dict[str, object] = Field(
@@ -167,6 +168,7 @@ class RecommendationItemResponse(BaseModel):
 class RecommendationResponse(BaseModel):
     """Structured recommendation results."""
 
+    unresolved_mappings: list[str] = Field(default_factory=list)
     settings: RecommendationSettingsResponse
 
     recommendations: list[
@@ -181,6 +183,7 @@ class RecommendationResponse(BaseModel):
     scoring_method: Literal[
         "rules",
         "llm",
+        "qwen",
     ]
 
     output_language: Literal[
@@ -260,6 +263,7 @@ def generate_recommendations(
     document = result.document.document
 
     return RecommendationResponse(
+        unresolved_mappings=list(result.unresolved_mappings),
         settings=RecommendationSettingsResponse(
             scorer=result.settings.scorer,
             max_results=(

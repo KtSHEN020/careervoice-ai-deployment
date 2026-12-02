@@ -194,6 +194,8 @@ class ProfileReview:
     def with_edits(
         self,
         edits: Mapping[str, object],
+        *,
+        allow_empty_target_roles: bool = False,
     ) -> ProfileReview:
         """Return validated profile data with user-reviewed field values."""
         unsupported_fields = set(edits) - set(EDITABLE_PROFILE_FIELDS)
@@ -242,7 +244,7 @@ class ProfileReview:
             target_roles_value
         )
 
-        if not normalized_target_roles:
+        if not normalized_target_roles and not allow_empty_target_roles:
             raise ValueError("At least one target role is required.")
 
         updated_profile["target_roles"] = list(normalized_target_roles)

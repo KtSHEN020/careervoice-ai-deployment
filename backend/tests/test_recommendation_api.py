@@ -490,6 +490,7 @@ def test_rule_metadata_serialization_preserves_original_fields() -> None:
     profile = career_profile()
     profile["disliked_areas"] = ["sales", "sales"]
     job = normalized_job()
+    job["title"] = "Sales Consultant"
     job["description"] = "sales sales"
     original = score_job(profile, job)
     original["scoring_method"] = "rules"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 
 from careervoice_ai_web_app.orchestrator_gateway import (
     Repo4OrchestratorGateway,
@@ -28,6 +29,7 @@ from careervoice_ai_web_app.workflow_service import (
 )
 
 from backend.app.config import BackendSettings
+from backend.app.ollama_profile import OllamaProfileGateway
 from backend.app.profile_service import (
     ProfileExtractionService,
     SupportsProfileWorkflow,
@@ -114,6 +116,7 @@ def build_profile_extraction_service(
     workflow_factory = (
         CareerVoiceProfileWorkflowFactory(
             usage_repository=usage_repository,
+            gateway_factory=partial(OllamaProfileGateway, settings),
             daily_ai_unit_limit=(
                 settings.daily_ai_unit_limit
             ),

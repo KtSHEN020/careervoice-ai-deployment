@@ -25,6 +25,8 @@ export interface NormalizedJob {
   title: string
   company: string
   location: string
+  adzuna_contract_time?: 'full_time' | 'part_time'
+  adzuna_contract_type?: 'permanent' | 'contract' | 'casual'
   work_type: WorkType
   seniority: Seniority
   description: string
@@ -54,6 +56,7 @@ export interface JobSearchSettings {
 }
 
 export interface JobSearchResponse {
+  unresolved_mappings?: string[]
   settings: JobSearchSettings
   jobs: NormalizedJob[]
   output_language: OutputLanguage
@@ -76,4 +79,19 @@ export function searchJobs(
       body: JSON.stringify(request),
     },
   )
+}
+
+export function isSafeListingUrl(
+  value: string,
+): boolean {
+  try {
+    const url = new URL(value)
+
+    return (
+      url.protocol === 'http:'
+      || url.protocol === 'https:'
+    )
+  } catch {
+    return false
+  }
 }

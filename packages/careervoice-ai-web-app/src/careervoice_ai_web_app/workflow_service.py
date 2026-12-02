@@ -383,11 +383,12 @@ class CareerVoiceWorkflowService:
         profile: Mapping[str, object],
         profile_edits: Mapping[str, object],
         workspace: SessionWorkspace,
+        allow_empty_target_roles: bool = False,
     ) -> ProfileConfirmationResult:
         """Save the reviewed profile and resolve profile-derived queries."""
         reviewed_profile = ProfileReview.from_profile(
             profile
-        ).with_edits(profile_edits)
+        ).with_edits(profile_edits, allow_empty_target_roles=allow_empty_target_roles)
 
         self.gateway.save_career_profile(
             reviewed_profile.profile,
@@ -401,7 +402,7 @@ class CareerVoiceWorkflowService:
             input_mode="profile",
         )
 
-        job_queries = self.gateway.resolve_queries(config)
+        job_queries = self.gateway.resolve_queries(config) if reviewed_profile.target_roles else ()
 
         return ProfileConfirmationResult(
             workspace=workspace,

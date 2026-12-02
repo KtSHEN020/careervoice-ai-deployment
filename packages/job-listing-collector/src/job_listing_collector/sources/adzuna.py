@@ -4,7 +4,8 @@ from typing import Any
 
 import httpx
 
-from job_listing_collector.sources.base import JobSource, RawJobRecord, SourceError, SourceRequest
+from job_listing_collector.deduplicator import normalize_listing_url
+from job_listing_collector.sources.base import InvalidSourceResponse, JobSource, RawJobRecord, SourceError, SourceRequest, SourceTimeout
 
 
 class AdzunaSource(JobSource):
@@ -39,7 +40,7 @@ class AdzunaSource(JobSource):
         results = response_data.get("results")
 
         if not isinstance(results, list):
-            raise SourceError("Adzuna response did not contain a valid results list.")
+            raise InvalidSourceResponse("Adzuna response did not contain a valid results list.")
 
         raw_jobs = []
 
@@ -72,13 +73,15 @@ class AdzunaSource(JobSource):
             raise SourceError(
                 f"Adzuna request failed with status {error.response.status_code}."
             ) from error
+        except httpx.TimeoutException:
+            raise SourceTimeout("Adzuna request timed out.") from None
         except httpx.HTTPError as error:
             raise SourceError("Adzuna request failed.") from error
         except ValueError as error:
-            raise SourceError("Adzuna response was not valid JSON.") from error
+            raise InvalidSourceResponse("Adzuna response was not valid JSON.") from error
 
         if not isinstance(data, dict):
-            raise SourceError("Adzuna response JSON was not an object.")
+            raise InvalidSourceResponse("Adzuna response JSON was not an object.")
 
         return data
 
@@ -89,13 +92,13 @@ class AdzunaSource(JobSource):
         source_job_id = self._string_or_empty(result.get("id"))
         source_url = self._string_or_empty(result.get("redirect_url"))
 
-        if not source_job_id or not source_url:
+        if not source_url or (not source_job_id and not normalize_listing_url(source_url)):
             return None
 
         title = self._string_or_default(result.get("title"), "Untitled job")
         company = self._extract_company(result)
         location = self._extract_location(result)
-        description = self._string_or_default(result.get("description"), title)
+        description = self._string_or_default(result.get("description"), "Description unavailable")
 
         return RawJobRecord(
             source=self.source_name,

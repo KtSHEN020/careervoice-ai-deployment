@@ -69,4 +69,4 @@ def run_recommendations(
 
     config.recommendations_output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    return command_runner.run(build_recommendation_command(config))
+    return command_runner.run(build_recommendation_command(config), timeout_seconds=180)

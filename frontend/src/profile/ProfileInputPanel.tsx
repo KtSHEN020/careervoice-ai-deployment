@@ -76,7 +76,7 @@ function extractionErrorMessage(
       return text.quota
     }
 
-    if (error.status === 503) {
+    if ([502, 503, 504].includes(error.status)) {
       return text.unavailable
     }
   }

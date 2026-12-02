@@ -23,7 +23,7 @@ def make_raw_job() -> RawJobRecord:
         location="Adelaide SA",
         description=(
             "<p>Build and maintain backend APIs using Python, SQL, and Git.</p> "
-            "Docker is preferred. Collaborate with the software team."
+            "Python, SQL, and Git are required. Docker is preferred. Collaborate with the software team."
         ),
         source_url="https://www.adzuna.com.au/jobs/details/123",
         raw_data={"category": "IT Jobs"},
@@ -43,7 +43,7 @@ def test_normalize_raw_job_returns_normalized_job() -> None:
     assert job.seniority == "junior"
     assert job.description == (
         "Build and maintain backend APIs using Python, SQL, and Git. "
-        "Docker is preferred. Collaborate with the software team."
+        "Python, SQL, and Git are required. Docker is preferred. Collaborate with the software team."
     )
     assert job.required_skills == ["Python", "SQL", "Git"]
     assert job.preferred_skills == ["Docker"]
@@ -81,7 +81,7 @@ def test_build_job_id_sanitizes_source_and_source_job_id() -> None:
         source_url="https://example.com/jobs/123",
     )
 
-    assert build_job_id(raw_job) == "adzuna_source_job_123_abc"
+    assert build_job_id(raw_job) == "adzuna_source_~" + "Job 123/ABC".encode().hex()
 
 
 def test_clean_description_removes_html_and_normalizes_whitespace() -> None:
@@ -127,7 +127,7 @@ def test_infer_seniority_detects_lead() -> None:
 
 
 def test_extract_skills_splits_required_and_preferred_skills() -> None:
-    text = "Use Python, SQL, and Git. Docker and AWS are preferred."
+    text = "Python, SQL, and Git are required, but Docker and AWS are preferred."
 
     required_skills, preferred_skills = extract_skills(text)
 
@@ -150,12 +150,12 @@ def test_extract_responsibilities_returns_matching_sentences() -> None:
     ]
 
 
-def test_extract_responsibilities_falls_back_to_first_sentence() -> None:
+def test_extract_responsibilities_ignores_marketing() -> None:
     description = "This is a friendly team. Great office."
 
     responsibilities = extract_responsibilities(description)
 
-    assert responsibilities == ["This is a friendly team."]
+    assert responsibilities == []
 
 
 def test_infer_tags_returns_general_when_no_specific_tags_found() -> None:
@@ -193,3 +193,46 @@ def test_infer_tags_detects_software_engineering_from_job_title() -> None:
     tags = infer_tags("Software Developer", skills=[])
 
     assert tags == ["software engineering"]
+
+def test_normalizer_requires_job_evidence():
+    job = normalize_raw_job(make_raw_job().model_copy(update={
+        "title": "Software Engineer",
+        "description": "Our platform runs on Kubernetes. Remote work is not available. Work with senior staff.",
+    }))
+    assert job.required_skills == job.preferred_skills == []
+    assert job.work_type == job.seniority == "unknown"
+    assert job.responsibilities == []
+
+
+def test_explicit_arrangements_and_requirements():
+    assert extract_skills("Our platform requires Kubernetes.") == ([], [])
+    assert infer_work_type("Our parent company has a fully remote team.") == "unknown"
+    assert infer_work_type("Remote work is permitted.") == "remote"
+    assert infer_work_type("This is a hybrid role.") == "hybrid"
+    assert extract_skills("Kubernetes is required; Python is preferred.") == (["Kubernetes"], ["Python"])
+    assert extract_skills("Kubernetes is preferred but not required.") == ([], ["Kubernetes"])
+
+
+def test_missing_provider_ids_get_stable_case_sensitive_url_identity():
+    raw = make_raw_job()
+    first = raw.model_copy(update={"source_job_id": "", "source_url": "https://EXAMPLE.invalid/A"})
+    repeat = first.model_copy(update={"source_url": "https://example.invalid/A#top"})
+    other = first.model_copy(update={"source_url": "https://example.invalid/a"})
+    assert build_job_id(first) == build_job_id(repeat)
+    assert build_job_id(first) != build_job_id(other)
+    assert normalize_raw_job(first).source_url == first.source_url
+
+
+def test_employment_metadata_does_not_change_work_arrangement():
+    raw = make_raw_job()
+    for values in (
+        {"contract_time": "full_time", "contract_type": "permanent"},
+        {"contract_time": "part_time", "contract_type": "casual"},
+        {"contract_type": "contract"},
+    ):
+        job = normalize_raw_job(raw.model_copy(update={"raw_data": values}))
+        assert job.adzuna_contract_time == values.get("contract_time")
+        assert job.adzuna_contract_type == values.get("contract_type")
+        assert job.work_type == "unknown"
+    dumped = normalize_raw_job(raw.model_copy(update={"raw_data": {"contract_time": "unknown"}})).model_dump()
+    assert "adzuna_contract_time" not in dumped and "adzuna_contract_type" not in dumped

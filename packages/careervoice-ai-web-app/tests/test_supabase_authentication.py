@@ -6,6 +6,7 @@ from careervoice_ai_web_app.authentication import (
     AuthenticationError,
     AuthenticationSession,
     AuthenticationSessionExpiredError,
+    AuthenticationUnavailableError,
     InvalidLoginCodeError,
 )
 from careervoice_ai_web_app.supabase_authentication import (
@@ -164,20 +165,21 @@ def test_authenticate_access_token_returns_identity() -> None:
     )
 
 
-def test_authenticate_access_token_wraps_provider_failure() -> None:
+def test_authenticate_access_token_distinguishes_provider_failure() -> None:
     service, auth_client = _service()
+    auth_client.failures["get_user"] = TimeoutError("private upstream details")
+    with pytest.raises(AuthenticationUnavailableError, match="unavailable"):
+        service.authenticate_access_token("test-token")
 
-    auth_client.failures["get_user"] = RuntimeError(
-        "Invalid JWT"
-    )
 
-    with pytest.raises(
-        AuthenticationError,
-        match="invalid or expired",
-    ):
-        service.authenticate_access_token(
-            "invalid-token"
-        )
+def test_authenticate_access_token_maps_invalid_jwt() -> None:
+    from supabase_auth.errors import AuthApiError
+
+    service, auth_client = _service()
+    auth_client.failures["get_user"] = AuthApiError("invalid token", 401, "bad_jwt")
+    with pytest.raises(AuthenticationError, match="invalid or expired") as error:
+        service.authenticate_access_token("test-token")
+    assert not isinstance(error.value, AuthenticationUnavailableError)
 
 
 def test_authenticate_access_token_rejects_missing_user() -> None:

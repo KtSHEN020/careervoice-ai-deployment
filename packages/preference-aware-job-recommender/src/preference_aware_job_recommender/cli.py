@@ -5,6 +5,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from openai import APIError, APIResponseValidationError, APITimeoutError
+from pydantic import ValidationError
+
 from preference_aware_job_recommender.data_loader import (
     load_career_profile,
     load_jobs,
@@ -13,6 +16,7 @@ from preference_aware_job_recommender.exporter import (
     export_recommendations_to_json,
 )
 from preference_aware_job_recommender.llm_scorer import (
+    InvalidModelResponse,
     DEFAULT_LLM_MODEL,
     SUPPORTED_OUTPUT_LANGUAGES,
 )
@@ -182,6 +186,18 @@ def main(argv: list[str] | None = None) -> int:
             print(f"\nJSON output written to: {output_path}")
 
         return 0
+
+    except APITimeoutError:
+        _print_error("Recommendation provider timed out.")
+        return 2
+
+    except (APIResponseValidationError, InvalidModelResponse, ValidationError):
+        _print_error("Recommendation provider returned an invalid response.")
+        return 3
+
+    except APIError:
+        _print_error("Recommendation provider is unavailable.")
+        return 1
 
     except FileNotFoundError as error:
         missing_path = error.filename or "unknown file"

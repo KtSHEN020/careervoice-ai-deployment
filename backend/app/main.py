@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from careervoice_ai_web_app.errors import OrchestrationError
 
 from backend.app.api.v1.router import (
     router as api_v1_router,
@@ -13,6 +16,8 @@ from backend.app.auth_runtime import (
     build_current_user_resolver,
 )
 from backend.app.config import BackendSettings
+from backend.app.ollama_chat import OllamaChatError, local_model_ready
+from backend.app.upload_limits import UploadLimits
 from backend.app.security import (
     CurrentUserResolver,
     UnconfiguredCurrentUserResolver,
@@ -72,6 +77,7 @@ def create_app(
         version=resolved_settings.api_version,
     )
 
+    application.add_middleware(UploadLimits)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=list(
@@ -104,12 +110,37 @@ def create_app(
         recommendation_provider
     )
 
+    @application.exception_handler(OllamaChatError)
+    async def local_inference_failure(request: Request, error: OllamaChatError) -> JSONResponse:
+        code = error.code
+        status = {"timeout": 504, "invalid_response": 502}.get(code, 503)
+        operation = {
+            "/api/v1/jobs/search": "translation",
+            "/api/v1/recommendations": "local_recommendation",
+        }.get(request.url.path)
+        if operation:
+            return JSONResponse(
+                {"detail": {"code": f"{operation}_{code}", "message": str(error)}},
+                status_code=status,
+            )
+        return JSONResponse({"detail": str(error)}, status_code=status)
+
+    @application.exception_handler(OrchestrationError)
+    async def provider_failure(request: Request, error: OrchestrationError) -> JSONResponse:
+        status = {"timeout": 504, "invalid_response": 502, "provider_error": 502}.get(error.kind, 503)
+        return JSONResponse({"detail": {"code": error.kind, "message": error.user_message}}, status_code=status)
+
     @application.get("/health")
     def health_check() -> dict[str, str]:
         return {
             "status": "ok",
             "service": "careervoice-api",
         }
+
+    @application.get("/health/ollama")
+    async def ollama_readiness() -> JSONResponse:
+        ready = await local_model_ready(resolved_settings)
+        return JSONResponse({"ready": ready}, status_code=200 if ready else 503)
 
     application.include_router(
         api_v1_router,

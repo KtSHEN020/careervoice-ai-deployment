@@ -29,7 +29,9 @@ The React/FastAPI application supports:
 
 Documents are limited to 5 MiB and voice recordings to 10 MiB; additional format
 and scanned-PDF recognition restrictions apply. Voice transcription, scanned-PDF
-recognition, and AI-assisted processing require configured external AI access.
+recognition, and AI-assisted ranking require configured external AI access.
+FastAPI uses local Ollama for Standard extraction and recommendations,
+and OpenAI for the corresponding AI-assisted modes.
 
 Structured result downloads are implemented in the retained Streamlit interface
 for profiles, jobs, and recommendations. The React interface displays results
@@ -92,8 +94,8 @@ Skills, roles, locations and other free-text parameters retain their original va
 
 Known limits and remaining verification:
 
-- Standard profile extraction uses fixed keyword dictionaries and can miss explicitly
-  mentioned skills and role details. Review/edit the profile before confirmation.
+- Model extraction can miss skills or misclassify preferences. Review and edit
+  the profile before confirmation.
 - User-ID matching does not distinguish separate same-user login sessions. Equivalent
   credential reconfirmations and normal refreshes preserve work; ambiguous changed
   same-user SIGNED_IN credentials conservatively invalidate workflow tickets.
@@ -265,7 +267,9 @@ optional settings have defaults.
 | `DATABASE_USER` | Required for the application database |
 | `DATABASE_PASSWORD` | Required for the application database |
 | `DATABASE_SSLMODE` | Optional; defaults to `require` |
-| `OPENAI_API_KEY` | Required for AI-assisted extraction/ranking, voice transcription, and scanned-PDF recognition |
+| `OPENAI_API_KEY` | Required for OpenAI profile extraction, AI-assisted ranking, voice transcription, and scanned-PDF recognition |
+| `OLLAMA_BASE_URL` | Optional for Ollama; defaults to `http://127.0.0.1:11434`. Use an HTTP origin on `127.0.0.1` with an explicit port |
+| `OLLAMA_MODEL` | Optional for Ollama; defaults to `qwen3.5:4b`. Use an installed local model with an explicit tag |
 | `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | Required for Adzuna job collection |
 | `ADZUNA_COUNTRY` | Optional collector setting; defaults to `au` |
 | `CAREERVOICE_ENVIRONMENT` | Optional; `development` (default), `test`, or `production` |
@@ -318,25 +322,74 @@ Starting the configured application can construct external-service clients, and
 opening the frontend can restore/refresh a Supabase session automatically. These
 commands are not an offline-isolation mechanism.
 
-If an existing environment imports an older installed copy of the integrated
-recommender, first check its import path without displaying environment values:
+#### Local Qwen profile extraction
+
+With `qwen3.5:4b` already installed, start Ollama locally with cloud features
+disabled. If an Ollama instance is already running, use its local-only
+configuration before starting the backend.
 
 ```bash
-uv run --no-sync --offline python -c 'import preference_aware_job_recommender.scoring as m; print(m.__file__)'
+OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 ollama serve
 ```
 
-For an already provisioned environment, the following root-directory commands use
-the changed integrated recommender without reinstalling dependencies:
+In the backend shell, with the usual authentication and database settings loaded:
 
 ```bash
-PYTHONPATH="$PWD/packages/preference-aware-job-recommender/src" uv run --no-sync --offline pytest -c pyproject.toml -q
-PYTHONPATH="$PWD/packages/preference-aware-job-recommender/src" uv run --no-sync --offline uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+export OLLAMA_BASE_URL=http://127.0.0.1:11434
+export OLLAMA_MODEL=qwen3.5:4b
+uv run uvicorn backend.app.main:app --reload
 ```
 
-`--no-sync --offline` prevents uv dependency synchronization/network resolution; it
-does not block runtime application-service requests. Starting the backend still
-requires approved test configuration and service access. Do not reinstall packages
-or load secret configuration without the applicable authorization.
+Choose Standard profile creation to use Ollama. Text, transcribed voice text,
+and text extracted from documents use the same profile extraction stage. Voice
+transcription, scanned-PDF recognition, and AI ranking still use their existing
+OpenAI configuration and usage rules.
+
+Standard extraction uses no daily AI units. The backend validates Ollama's
+structured response and returns a service error if local inference fails.
+Standard requires Ollama on the same host as FastAPI. AI-assisted extraction
+always uses OpenAI and reserves one AI unit before each attempt, including
+failed attempts. The former `CAREER_PROFILE_LLM_PROVIDER` setting is ignored.
+The rule-based extractor remains available through the standalone CLI.
+See the [Ollama local-only settings](https://docs.ollama.com/faq#how-do-i-disable-ollamas-cloud-features).
+
+The integrated Python packages are editable in the development environment.
+After pulling changes, run `uv sync --locked` to align the environment. Use
+`uv run --locked python -c 'import preference_aware_job_recommender.scoring as m; print(m.__file__)'`
+to verify the recommender resolves to the checkout. For release artifacts, build
+from the intended checkout with `uv build --wheel packages/preference-aware-job-recommender`.
+Verify non-editable deployment builds from a clean source and build cache.
+
+`GET /health` reports application liveness. `GET /health/ollama` reports whether
+the backend can see the configured local model tag, without invoking inference.
+A ready tag still requires sufficient runtime capacity. Hosted deployments need
+Ollama on the backend host. English-only and known alias searches skip translation.
+
+Standard extraction, translation and Standard recommendations share `OLLAMA_MAX_CONCURRENT` slots
+(default 2, range 1–16) per backend process. Excess requests fail immediately.
+Each worker has its own limit. Paid AI quotas are separate.
+
+In **Standard** recommendations, Qwen scores up to 30 submitted listings in
+batches of six. The backend verifies the returned listing references and uses
+the existing evidence checks for skill gaps and confirmed constraint conflicts.
+The Standard request still uses `scorer: "rules"` for compatibility, and the
+response identifies the engine as `scoring_method: "qwen"`. Local failures
+return an error. Standalone rule scoring remains available through the existing
+CLI. Standard uses no daily AI units. AI-assisted ranking uses the existing
+OpenAI path and allowance. Scores from the two engines are not calibrated
+against each other.
+
+Document-processing ceilings are configurable in the backend process environment:
+
+| Variable | Default |
+| --- | --- |
+| `CAREERVOICE_MAX_DOCUMENT_PAGES` | 30 text PDF pages. Scanned recognition also retains its five-page cap. |
+| `CAREERVOICE_MAX_DOCX_EXPANDED_BYTES` | 16 MiB. DOCX archives are also limited to 512 entries. |
+| `CAREERVOICE_MAX_DOCUMENT_TEXT` | 12,000 characters. The existing career-input limit still applies to combined extraction text. |
+| `CAREERVOICE_MAX_SCANNED_PIXELS_PER_PAGE` | 6,000,000 pixels at the rendering scale. |
+
+The upload boundary permits 64 KiB of multipart overhead above the existing
+document and voice file caps. Route-level file checks still apply.
 
 ### React frontend
 

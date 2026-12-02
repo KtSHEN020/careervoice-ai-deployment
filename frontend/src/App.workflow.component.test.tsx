@@ -64,6 +64,57 @@ async function settle(response: ReturnType<typeof deferred<Response>>, result: R
   })
 }
 
+it('keeps Chinese profile values through a language switch and sends confirmed corrections', async () => {
+  const services = installWorkflowServices()
+  const english = UI_TEXT.en
+  const chinese = UI_TEXT['zh-CN']
+  localStorage.setItem('careervoice-language', 'en')
+  const user = userEvent.setup()
+  const { default: App } = await import('./App')
+  services.enqueue('/api/v1/profile/extract', jsonResponse({
+    ...profileResponse,
+    profile: { ...profileResponse.profile, target_roles: ['后端开发'], preferred_locations: ['星河湾'] },
+  }))
+  render(<StrictMode><App /></StrictMode>)
+  await user.type(await screen.findByLabelText(english.profile.information), 'Python')
+  await user.click(screen.getByRole('button', { name: english.profile.extract }))
+  await screen.findByText('后端开发')
+  await user.click(screen.getByRole('button', { name: '简体中文' }))
+  expect(screen.getByText('后端开发')).toBeDefined()
+  await user.click(screen.getByRole('button', { name: /后端开发/ }))
+  const roleInput = screen.getByLabelText(chinese.profileReview.targetRoles)
+  fireEvent.change(roleInput, { target: { value: '数据分析师' } })
+  fireEvent.keyDown(roleInput, { key: 'Enter' })
+  await user.click(screen.getByRole('button', { name: chinese.profileReview.confirm }))
+  await user.click(screen.getByRole('button', { name: chinese.navigation.nextToJobs }))
+  services.enqueue(JOBS_PATH, jsonResponse({ detail: { code: 'translation_busy' } }, 503))
+  await user.click(screen.getByRole('button', { name: chinese.jobSearch.search }))
+  await screen.findByText(chinese.jobSearch.errors.translationBusy)
+  services.enqueue(JOBS_PATH, jsonResponse({
+    detail: { code: 'unresolved_search_criteria', unresolved_mappings: ['星河湾'] },
+  }, 422))
+  await user.click(screen.getByRole('button', { name: chinese.jobSearch.search }))
+  await screen.findByText(`${chinese.jobSearch.errors.unresolvedCriteria} · 星河湾`)
+  expect(screen.getByDisplayValue('星河湾')).toBeDefined()
+  fireEvent.change(screen.getByLabelText(chinese.jobSearch.location), { target: { value: 'Adelaide' } })
+  const jobs = jobResponse()
+  services.enqueue(JOBS_PATH, jsonResponse({
+    ...jobs,
+    settings: { ...jobs.settings, roles: ['数据分析师'], location: 'Adelaide' },
+  }))
+  await user.click(screen.getByRole('button', { name: chinese.jobSearch.search }))
+  await screen.findByText(chinese.jobSearch.success)
+  expect(screen.getByDisplayValue('数据分析师')).toBeDefined()
+  expect(services.requestsFor(JOBS_PATH)[1]?.body).toMatchObject({
+    profile: { target_roles: ['数据分析师'], preferred_locations: ['星河湾'], skills: ['Python'] },
+    roles: ['数据分析师'], location: '星河湾', output_language: 'zh-CN',
+  })
+  expect(services.requestsFor(JOBS_PATH)[2]?.body).toMatchObject({
+    profile: { preferred_locations: ['星河湾'] },
+    location: 'Adelaide',
+  })
+})
+
 it.each(['network', 'server'] as const)('preserves jobs and matching recommendation settings on a failed %s retry, then replaces and empties results', async (failure) => {
   const workflow = await openJobs()
   const { user, text, services } = workflow
@@ -681,4 +732,73 @@ it.each(['success', 'error'] as const)('localizes recommendation loading and sub
   expect(screen.queryByText(outcome === 'success'
     ? UI_TEXT.en.recommendations.success : UI_TEXT.en.recommendations.errors.unavailable)).toBeNull()
   expect(workflow.services.requestsFor(MATCHES_PATH)).toHaveLength(1)
+})
+
+it('shows local Standard scores, skill gaps and uncertainty after a busy retry', async () => {
+  const workflow = await openJobs()
+  const { services, text, user } = workflow
+  await search(workflow, 'J1')
+  await openMatches(workflow)
+  services.enqueue(MATCHES_PATH, jsonResponse({ detail: { code: 'local_recommendation_busy' } }, 503))
+  await user.click(screen.getByRole('button', { name: text.recommendations.generate }))
+  await screen.findByText(text.recommendations.errors.localBusy)
+  const result = recommendationResponse()
+  services.enqueue(MATCHES_PATH, jsonResponse({
+    ...result,
+    scoring_method: 'qwen',
+    total_jobs_scored_with_llm: 1,
+    recommendations: [{
+      ...result.recommendations[0], scoring_method: 'qwen', match_score: 90,
+      reasons: ['Required skills matched: Python'],
+      missing_skills: ['SQL'],
+      uncertainties: ['Work arrangement is unspecified.'],
+    }],
+  }))
+  await user.click(screen.getByRole('button', { name: text.recommendations.generate }))
+  const heading = await screen.findByRole('heading', { name: 'R1 for J1' })
+  const card = within(heading.closest('article')!)
+  expect(card.getByText(/90/)).toBeDefined()
+  expect(card.getByText('Required skills matched: Python')).toBeDefined()
+  expect(card.getByText('SQL')).toBeDefined()
+  expect(card.getByText('Work arrangement is unspecified.')).toBeDefined()
+  expect(card.getByText(new RegExp(text.recommendationResults.localQwen.replace(/[()]/g, '\\$&')))).toBeDefined()
+  expect(services.requestsFor(MATCHES_PATH).map((request) => request.body)).toEqual([
+    expect.objectContaining({ scorer: 'rules' }), expect.objectContaining({ scorer: 'rules' }),
+  ])
+})
+
+it('distinguishes similar Qwen results by job ID, location and safe original link', async () => {
+  const workflow = await openJobs()
+  const { services, text, user } = workflow
+  const searchResult = jobResponse('J1', 'J2')
+  services.enqueue(JOBS_PATH, jsonResponse({
+    ...searchResult,
+    jobs: searchResult.jobs.map((job, index) => ({
+      ...job, location: index ? 'Glenelg' : 'Adelaide',
+      source_url: `https://example.invalid/listings/${job.job_id}`,
+    })),
+  }))
+  await user.click(screen.getByRole('button', { name: text.jobSearch.search }))
+  await screen.findByRole('heading', { name: 'J1 Python developer' })
+  await openMatches(workflow)
+  const result = recommendationResponse()
+  services.enqueue(MATCHES_PATH, jsonResponse({
+    ...result, scoring_method: 'qwen', total_recommendations_returned: 2,
+    recommendations: ['J2', 'J1'].map((id) => ({
+      ...result.recommendations[0], job_id: id, title: 'Bartender', scoring_method: 'qwen',
+      match_score: 70, recommendation_level: 'good_match', uncertainties: ['Night-shift requirements are unverified.'],
+    })),
+  }))
+  await user.click(screen.getByRole('button', { name: text.recommendations.generate }))
+  await screen.findAllByRole('heading', { name: 'Bartender' })
+  const cards = screen.getAllByRole('heading', { name: 'Bartender' }).map((heading) => within(heading.closest('article')!))
+  for (const [index, location] of ['Glenelg', 'Adelaide'].entries()) {
+    expect(cards[index].getByText(location)).toBeDefined()
+    expect(cards[index].getByText(text.recommendationResults.potentialSuitability)).toBeDefined()
+    expect(cards[index].getByText(text.recommendationResults.eligibilityUnverified)).toBeDefined()
+    expect(cards[index].getByRole('link', { name: text.jobResults.viewListing }).getAttribute('href'))
+      .toBe(`https://example.invalid/listings/J${2 - index}`)
+  }
+  await user.click(screen.getByRole('button', { name: '简体中文' }))
+  expect(screen.getAllByText(UI_TEXT['zh-CN'].recommendationResults.eligibilityUnverified)).toHaveLength(2)
 })

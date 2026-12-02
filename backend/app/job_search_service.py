@@ -19,6 +19,13 @@ from careervoice_ai_web_app.workflow_service import (
     JobSearchResult,
     ProfileConfirmationResult,
 )
+from backend.app.profile_normalization import ProfileTranslator, normalize_matching_profile
+
+
+class UnresolvedSearchCriteria(ValueError):
+    def __init__(self, values: tuple[str, ...]) -> None:
+        self.values = values
+        super().__init__("Enter English search terms for the unresolved roles or location.")
 
 
 class SupportsJobSearchWorkflow(Protocol):
@@ -29,6 +36,7 @@ class SupportsJobSearchWorkflow(Protocol):
         *,
         profile: Mapping[str, object],
         profile_edits: Mapping[str, object],
+        allow_empty_target_roles: bool = False,
         workspace: SessionWorkspace,
     ) -> ProfileConfirmationResult:
         """Validate and save a reviewed career profile."""
@@ -79,6 +87,7 @@ class JobSearchExecution:
     settings: JobSearchSettings
     jobs: list[dict[str, object]]
     output_language: str
+    unresolved_mappings: tuple[str, ...] = ()
 
 
 class JobSearchProvider(Protocol):
@@ -106,6 +115,7 @@ class JobSearchService:
     workflow_factory: SupportsJobSearchWorkflowFactory
     usage_recorder: SupportsJobSearchUsageRecorder
     temporary_root: Path | None = None
+    translate: ProfileTranslator | None = None
 
     def search(
         self,
@@ -123,6 +133,17 @@ class JobSearchService:
             user=user,
             output_language=output_language,
         )
+        settings = JobSearchSettings.from_values(
+            roles=roles, location=location, max_results_per_role=max_results_per_role, source=source
+        )
+        search_values, unresolved = normalize_matching_profile(
+            {"target_roles": list(settings.roles), "preferred_locations": settings.location},
+            self.translate,
+        )
+        if unresolved:
+            raise UnresolvedSearchCriteria(unresolved)
+        search_roles = search_values["target_roles"]
+        assert isinstance(search_roles, list)
 
         temporary_root: str | None = None
 
@@ -146,12 +167,13 @@ class JobSearchService:
             workflow.confirm_profile(
                 profile=profile,
                 profile_edits={},
+                allow_empty_target_roles=True,
                 workspace=workspace,
             )
 
             result = workflow.search_jobs(
-                roles=roles,
-                location=location,
+                roles=[role.lower() for role in search_roles],
+                location=search_values["preferred_locations"],
                 max_results_per_role=(
                     max_results_per_role
                 ),
@@ -169,7 +191,7 @@ class JobSearchService:
         )
 
         return JobSearchExecution(
-            settings=result.settings,
+            settings=settings,
             jobs=jobs,
             output_language=output_language.strip(),
         )

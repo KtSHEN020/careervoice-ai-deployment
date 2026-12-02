@@ -11,6 +11,7 @@ from job_listing_collector.deduplicator import deduplicate_jobs
 from job_listing_collector.exporter import export_jobs
 from job_listing_collector.normalizer import normalize_raw_jobs
 from job_listing_collector.sources import JobSource, SourceError, SourceRequest
+from job_listing_collector.sources.base import InvalidSourceResponse, SourceTimeout
 
 
 SUPPORTED_SOURCES = ("adzuna",)
@@ -164,7 +165,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         run_pipeline(args)
-    except (RuntimeError, SourceError, ValueError, ValidationError) as error:
+    except SourceTimeout:
+        return 2
+    except InvalidSourceResponse:
+        return 3
+    except SourceError:
+        return 4
+    except (RuntimeError, ValueError, ValidationError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
 

@@ -11,6 +11,7 @@ def test_backend_settings_use_safe_defaults() -> None:
     settings = BackendSettings.from_environment({})
 
     assert settings.environment == "development"
+    assert settings.ollama_model == "qwen3.5:4b"
     assert settings.api_title == "CareerVoice AI API"
     assert settings.api_version == "0.1.0"
     assert (
@@ -103,3 +104,27 @@ def test_settings_reject_empty_configured_cors_origins() -> None:
                 ),
             }
         )
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"OLLAMA_BASE_URL": "http://example.invalid:11434"}, "OLLAMA_BASE_URL"),
+        ({"OLLAMA_BASE_URL": "http://127.0.0.1:11434/redirect"}, "OLLAMA_BASE_URL"),
+        ({"OLLAMA_BASE_URL": "http://127.0.0.1:65536"}, "OLLAMA_BASE_URL"),
+        ({"OLLAMA_MODEL": "qwen3.5:4b-cloud"}, "OLLAMA_MODEL"),
+    ],
+)
+def test_rejects_invalid_ollama_settings(overrides, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        BackendSettings.from_environment(overrides)
+
+
+def test_configures_an_alternate_local_ollama_origin_and_model() -> None:
+    settings = BackendSettings.from_environment({
+        "CAREERVOICE_ENVIRONMENT": "production",
+        "OLLAMA_BASE_URL": "http://127.0.0.1:12434",
+        "OLLAMA_MODEL": "qwen3.5:2b",
+    })
+    assert settings.ollama_base_url == "http://127.0.0.1:12434"
+    assert settings.ollama_model == "qwen3.5:2b"

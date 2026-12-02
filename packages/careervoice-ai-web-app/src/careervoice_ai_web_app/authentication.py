@@ -12,6 +12,10 @@ class AuthenticationError(RuntimeError):
     """Base error raised when authentication cannot be completed."""
 
 
+class AuthenticationUnavailableError(AuthenticationError):
+    """The authentication provider could not validate a session right now."""
+
+
 class InvalidLoginCodeError(AuthenticationError):
     """Raised when a supplied login code cannot be verified."""
 

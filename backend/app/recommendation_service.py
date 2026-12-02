@@ -23,6 +23,7 @@ from careervoice_ai_web_app.workflow_service import (
     ProfileConfirmationResult,
     RecommendationRunResult,
 )
+from backend.app.profile_normalization import ProfileTranslator, normalize_matching_profile
 
 
 class SupportsRecommendationWorkflow(Protocol):
@@ -33,6 +34,7 @@ class SupportsRecommendationWorkflow(Protocol):
         *,
         profile: Mapping[str, object],
         profile_edits: Mapping[str, object],
+        allow_empty_target_roles: bool = False,
         workspace: SessionWorkspace,
     ) -> ProfileConfirmationResult:
         """Validate and save a reviewed career profile."""
@@ -70,6 +72,7 @@ class RecommendationExecution:
     settings: RecommendationSettings
     document: RecommendationDocument
     output_language: str
+    unresolved_mappings: tuple[str, ...] = ()
 
 
 class RecommendationProvider(Protocol):
@@ -96,6 +99,7 @@ class RecommendationService:
 
     workflow_factory: SupportsRecommendationWorkflowFactory
     temporary_root: Path | None = None
+    translate: ProfileTranslator | None = None
 
     def recommend(
         self,
@@ -145,9 +149,11 @@ class RecommendationService:
                 root_dir=temporary_directory,
             )
 
+            matching_profile, unresolved = normalize_matching_profile(profile, self.translate)
             workflow.confirm_profile(
-                profile=profile,
+                profile=matching_profile,
                 profile_edits={},
+                allow_empty_target_roles=True,
                 workspace=workspace,
             )
 
@@ -171,4 +177,5 @@ class RecommendationService:
             settings=result.settings,
             document=result.document,
             output_language=output_language.strip(),
+            unresolved_mappings=unresolved,
         )

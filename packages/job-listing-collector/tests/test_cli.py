@@ -34,7 +34,7 @@ def make_raw_job(
         location="Adelaide SA",
         description=(
             "Build backend APIs using Python, SQL, and Git. "
-            "Docker is preferred."
+            "Python, SQL, and Git are required. Docker is preferred."
         ),
         source_url=source_url,
         raw_data={"category": "IT Jobs"},
@@ -139,7 +139,7 @@ def test_main_collects_normalizes_deduplicates_and_exports(
     fake_source = FakeSource(
         raw_jobs=[
             make_raw_job(),
-            make_raw_job(source_job_id="duplicate"),
+            make_raw_job(),
         ]
     )
 
@@ -291,8 +291,8 @@ def test_main_returns_error_when_source_fails(
 
     captured = capsys.readouterr()
 
-    assert exit_code == 1
-    assert "Error: source failed" in captured.err
+    assert exit_code == 4
+    assert "source failed" not in captured.err
     assert not output_path.exists()
 
 

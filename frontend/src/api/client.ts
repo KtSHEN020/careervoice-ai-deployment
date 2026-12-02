@@ -3,11 +3,15 @@ import { API_BASE_URL } from '../config'
 
 export class ApiError extends Error {
   readonly status: number
+  readonly code?: string
+  readonly unresolvedMappings: string[]
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string, unresolvedMappings: string[] = []) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
+    this.unresolvedMappings = unresolvedMappings
   }
 }
 
@@ -74,9 +78,16 @@ export async function apiRequest<T>(
   )
 
   if (!response.ok) {
+    const payload = response.status === 422 || response.status >= 500
+      ? await response.json().catch(() => null)
+      : null
     throw new ApiError(
       `API request failed with status ${response.status}.`,
       response.status,
+      typeof payload?.detail?.code === 'string' ? payload.detail.code : undefined,
+      Array.isArray(payload?.detail?.unresolved_mappings)
+        ? payload.detail.unresolved_mappings.filter((item: unknown) => typeof item === 'string')
+        : [],
     )
   }
 

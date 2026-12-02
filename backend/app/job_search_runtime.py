@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 
 from careervoice_ai_web_app.orchestrator_gateway import (
     Repo4OrchestratorGateway,
@@ -22,6 +23,7 @@ from careervoice_ai_web_app.workflow_service import (
 )
 
 from backend.app.config import BackendSettings
+from backend.app.profile_translation import translate_values
 from backend.app.job_search_service import (
     JobSearchService,
     SupportsJobSearchWorkflow,
@@ -99,4 +101,5 @@ def build_job_search_service(
     return JobSearchService(
         workflow_factory=workflow_factory,
         usage_recorder=usage_recorder,
+        translate=partial(translate_values, settings, raise_failures=True),
     )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any, Literal, TypedDict
 
 
@@ -239,45 +240,74 @@ def _has_exact_match(options: list[str], value: str) -> bool:
     return normalized_value in normalized_options
 
 
-def _extract_constraint_target(constraint: str) -> str:
-    """
-    Extract the main target phrase from a simple hard constraint.
-    """
-    normalized_constraint = normalize_text(constraint)
-
-    removable_words = [
-        "avoid",
-        "roles",
-        "role",
-        "jobs",
-        "job",
-    ]
-
-    words = [
-        word
-        for word in normalized_constraint.split()
-        if word not in removable_words
-    ]
-
-    return " ".join(words)
+def night_shift_requirement(description: str) -> bool | None:
+    """Recognize explicit mandatory or non-mandatory night work."""
+    shift = r"(?:night|overnight) shifts?"
+    required = excluded = False
+    for clause in re.split(r"[.!?;]", normalize_text(description)):
+        clause = clause.strip()
+        required |= bool(re.fullmatch(
+            rf"{shift} (?:are )?required|(?:this role )?requires? {shift}|"
+            rf"(?:you )?(?:must (?:be available to )?|(?:are )?required to )"
+            rf"work (?:nights|{shift})(?:, weekends(?: and public holidays)?)?",
+            clause,
+        ))
+        excluded |= bool(re.fullmatch(
+            rf"no {shift}(?: (?:are )?required)?|{shift} (?:are )?(?:not required|optional)",
+            clause,
+        ))
+    return required if required != excluded else None
 
 
-def _find_hard_constraint_conflicts(
-    hard_constraints: list[str],
-    searchable_text: str,
-) -> list[str]:
-    """
-    Find hard constraints that conflict with a job.
-    """
-    conflicts = []
-
-    for constraint in hard_constraints:
-        target = _extract_constraint_target(constraint)
-
-        if target and target in searchable_text:
+def evaluate_hard_constraints(
+    profile: dict[str, Any], job: dict[str, Any],
+) -> tuple[list[str], list[str]]:
+    """Return confirmed conflicts and constraints with insufficient evidence."""
+    conflicts: list[str] = []
+    unknown: list[str] = []
+    title = normalize_text(str(job.get("title", "")))
+    description = normalize_text(str(job.get("description", "")))
+    for constraint in _as_string_list(profile.get("hard_constraints")):
+        value = normalize_text(constraint).rstrip(".")
+        conflict: bool | None = None
+        if re.fullmatch(
+            r"(?:no|avoid) night shifts(?: accepted)?|"
+            r"(?:i )?(?:cannot|can['’]t|am unable to|unable to) work night shifts|"
+            r"不能上夜班|不接受夜班|不要夜班",
+            value,
+        ):
+            conflict = night_shift_requirement(description)
+        elif re.fullmatch(r"part[- ]time only|only part[- ]time(?: work)?|仅限兼职|只接受兼职", value):
+            clauses = {clause.strip() for clause in re.split(r"[.!?;]", description)}
+            full_time_only = any(re.fullmatch(
+                r"(?:this (?:role|position) is )?full[- ]time only|only full[- ]time (?:work|hours)",
+                clause,
+            ) for clause in clauses)
+            part_time_allowed = any(re.fullmatch(
+                r"(?:this (?:role|position) is )?part[- ]time(?: only)?|"
+                r"part[- ]time (?:is )?(?:available|accepted|supported)|"
+                r"(?:this (?:role|position) is )?full[- ]time or part[- ]time",
+                clause,
+            ) for clause in clauses)
+            if full_time_only != part_time_allowed:
+                conflict = full_time_only
+        elif re.fullmatch(r"(?:no|avoid) senior (?:roles?|jobs?)", value):
+            level = job.get("seniority")
+            if level in ("senior", "lead", "mid", "junior", "intern"):
+                conflict = level in ("senior", "lead")
+        elif re.fullmatch(r"(?:no|avoid) sales (?:roles?|jobs?)", value):
+            if re.search(r"\bsales (?:consultant|representative|manager|associate|executive|engineer)\b", title):
+                conflict = True
+        if conflict is True:
             conflicts.append(constraint)
+        elif conflict is None:
+            unknown.append(constraint)
+    return conflicts, unknown
 
-    return conflicts
+
+def constraint_uncertainties(unknown: list[str], output_language: str) -> list[str]:
+    prefix = "职位信息不足，无法核实要求：" if output_language == "zh-CN" else "Listing evidence is insufficient for: "
+    return [prefix + item for item in dict.fromkeys(unknown)]
 
 
 def calculate_skill_match(profile: dict[str, Any], job: dict[str, Any]) -> dict[str, Any]:
@@ -493,7 +523,6 @@ def score_job(
     preferred_work_types = _as_string_list(profile.get("preferred_work_types", []))
     liked_areas = _as_string_list(profile.get("liked_areas", []))
     disliked_areas = _as_string_list(profile.get("disliked_areas", []))
-    hard_constraints = _as_string_list(profile.get("hard_constraints", []))
     career_goals = _as_string_list(profile.get("career_goals", []))
 
     job_location = str(job.get("location", ""))
@@ -505,10 +534,7 @@ def score_job(
     matched_liked_areas = _find_text_matches(liked_areas, searchable_text)
     matched_disliked_areas = _find_text_matches(disliked_areas, searchable_text)
     matched_career_goals = _find_career_goal_matches(career_goals, searchable_text)
-    hard_constraint_conflicts = _find_hard_constraint_conflicts(
-        hard_constraints,
-        searchable_text,
-    )
+    hard_constraint_conflicts, unknown_constraints = evaluate_hard_constraints(profile, job)
 
     experience_matches = bool(profile_experience_level and job_seniority) and (
         normalize_text(profile_experience_level) == normalize_text(job_seniority)
@@ -583,6 +609,7 @@ def score_job(
         "reasons": reasons,
         "missing_skills": skill_result["missing_skills"],
         "penalties": penalties,
+        "uncertainties": constraint_uncertainties(unknown_constraints, normalized_output_language),
         "rule_explanations": {"reasons": reason_events, "penalties": penalty_events},
         "is_rejected_by_constraints": bool(hard_constraint_conflicts),
         "score_breakdown": {

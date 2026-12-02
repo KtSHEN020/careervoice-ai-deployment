@@ -102,7 +102,7 @@ def test_score_job_with_llm_returns_compatible_recommendation() -> None:
     assert result["company"] == "Example Tech"
     assert result["match_score"] == 88
     assert result["recommendation_level"] == "strong_match"
-    assert result["missing_skills"] == ["Docker", "AWS"]
+    assert result["missing_skills"] == []
     assert result["is_rejected_by_constraints"] is False
     assert result["scoring_method"] == "llm"
 
@@ -159,7 +159,7 @@ def test_score_job_with_llm_caps_score_for_hard_constraint_conflict() -> None:
 
     result = score_job_with_llm(
         profile=create_sample_profile(),
-        job=create_sample_job(),
+        job={**create_sample_job(), "title": "Sales Consultant"},
         client=client,
     )
 
@@ -293,7 +293,7 @@ def test_score_job_with_llm_localizes_hard_constraint_penalty() -> None:
 
     result = score_job_with_llm(
         profile=create_sample_profile(),
-        job=create_sample_job(),
+        job={**create_sample_job(), "title": "Sales Consultant"},
         client=client,
         output_language="zh-CN",
     )
@@ -422,3 +422,31 @@ def test_score_job_with_llm_ignores_unverified_hard_constraint_conflict() -> Non
         for penalty
         in result["penalties"]
     )
+def test_ai_claims_require_skill_and_schedule_evidence():
+    evaluation = create_sample_evaluation()
+    evaluation.missing_skills = ["Full Stack Software Engineer", "Kubernetes", "Docker"]
+    evaluation.reasons = ["Hybrid meets two remote days"]
+    evaluation.hard_constraint_conflicts = ["No night shifts"]
+    profile = {
+        **create_sample_profile(),
+        "preferred_work_types": ["At least two remote days per week"],
+        "hard_constraints": ["No night shifts"],
+    }
+    job = {
+        **create_sample_job(),
+        "title": "Full Stack Software Engineer",
+        "work_type": "hybrid",
+        "description": "Our platform runs on Kubernetes.",
+        "required_skills": ["Docker", "Full Stack Software Engineer"],
+    }
+    result = score_job_with_llm(profile, job, client=FakeOpenAIClient(evaluation))
+    assert result["missing_skills"] == ["Docker"]
+    assert result["reasons"] == []
+    assert len(result["uncertainties"]) == 2
+    assert not result["is_rejected_by_constraints"]
+
+    job["description"] = "This role offers two remote days per week. Night shifts required."
+    grounded = score_job_with_llm(profile, job, client=FakeOpenAIClient(evaluation))
+    assert grounded["reasons"] == ["The listing explicitly allows at least two remote days per week."]
+    assert grounded["is_rejected_by_constraints"]
+    assert grounded["uncertainties"] == []

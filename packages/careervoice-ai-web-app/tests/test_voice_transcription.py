@@ -217,3 +217,17 @@ def test_repo1_voice_transcriber_accepts_media_type_parameters() -> None:
 
     assert received_path is not None
     assert received_path.suffix == ".webm"
+
+def test_voice_provider_timeout_is_sanitized():
+    import httpx
+    from openai import APITimeoutError
+
+    from careervoice_ai_web_app.errors import OrchestrationError
+
+    def fail(_):
+        raise APITimeoutError(httpx.Request("POST", "https://example.invalid/private"))
+
+    with pytest.raises(OrchestrationError, match="AI provider timed out") as error:
+        Repo1VoiceTranscriber(transcribe_fn=fail).transcribe(_recording())
+    assert error.value.kind == "timeout"
+    assert error.value.__suppress_context__

@@ -74,6 +74,7 @@ class FakeJobSearchWorkflow:
         profile: Mapping[str, object],
         profile_edits: Mapping[str, object],
         workspace: SessionWorkspace,
+        allow_empty_target_roles: bool = False,
     ) -> ProfileConfirmationResult:
         self.confirm_calls.append(
             {

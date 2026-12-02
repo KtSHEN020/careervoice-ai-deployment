@@ -54,4 +54,4 @@ def run_job_collection(
 
     config.jobs_output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    return command_runner.run(build_job_collection_command(config))
+    return command_runner.run(build_job_collection_command(config), timeout_seconds=40)

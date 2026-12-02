@@ -168,3 +168,23 @@ def test_resolver_translates_user_access_failure() -> None:
         resolver.resolve(
             "valid-access-token"
         )
+
+def test_auth_provider_unavailable_is_not_invalid_credentials() -> None:
+    from fastapi.testclient import TestClient
+
+    from backend.app.main import create_app
+    from careervoice_ai_web_app.authentication import AuthenticationUnavailableError
+
+    class OfflineAuthentication:
+        def authenticate_access_token(self, access_token):
+            raise AuthenticationUnavailableError("Synthetic outage")
+
+    resolver = CareerVoiceCurrentUserResolver(
+        authentication_service=OfflineAuthentication(),
+        user_access_service=FakeUserAccessService(user=create_user()),
+    )
+    response = TestClient(create_app(current_user_resolver=resolver)).get(
+        "/api/v1/me", headers={"Authorization": "Bearer synthetic"},
+    )
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Authentication service is unavailable."

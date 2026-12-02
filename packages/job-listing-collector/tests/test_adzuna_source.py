@@ -180,7 +180,7 @@ def test_adzuna_source_uses_defaults_for_missing_optional_fields() -> None:
     assert jobs[0].title == "Untitled job"
     assert jobs[0].company == "Unknown company"
     assert jobs[0].location == "Unknown location"
-    assert jobs[0].description == "Untitled job"
+    assert jobs[0].description == "Description unavailable"
 
 
 def test_adzuna_source_skips_records_without_traceable_url() -> None:
@@ -241,3 +241,16 @@ def test_adzuna_source_rejects_empty_credentials() -> None:
 
     with pytest.raises(ValueError, match="app_key"):
         AdzunaSource(app_id="test-app-id", app_key=" ")
+
+
+def test_adzuna_keeps_traceable_link_without_provider_id() -> None:
+    result = make_adzuna_result()
+    del result["id"]
+    adapter = AdzunaSource(
+        app_id="test-app-id", app_key="test-app-key",
+        client=make_mock_client(json_data={"results": [result]}),
+    )
+    jobs = adapter.collect(SourceRequest(query="developer"))
+    assert len(jobs) == 1
+    assert jobs[0].source_job_id == ""
+    assert jobs[0].source_url == result["redirect_url"]

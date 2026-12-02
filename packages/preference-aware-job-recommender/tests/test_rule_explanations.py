@@ -14,9 +14,9 @@ def test_all_rule_events_preserve_text_order_values_and_occurrences(language):
         "hard_constraints": ["avoid sales roles", "avoid sales roles"],
     }
     job = {
-        "job_id": "one", "title": "Developer", "required_skills": ["Python"],
+        "job_id": "one", "title": "Sales Consultant", "required_skills": ["Python"],
         "location": "Adelaide", "work_type": "remote", "seniority": "junior",
-        "description": "software development and sales",
+        "description": "software development and sales for a developer",
     }
     result = score_job(profile, job, output_language=language)
     expected = {

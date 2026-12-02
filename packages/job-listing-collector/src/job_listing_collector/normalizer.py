@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
+from hashlib import sha256
 from html import unescape
 
+from job_listing_collector.deduplicator import normalize_listing_url
 from job_listing_collector.models import NormalizedJob
 from job_listing_collector.sources import RawJobRecord
 
@@ -15,8 +17,8 @@ SKILL_PATTERNS: dict[str, list[str]] = {
     "JavaScript": [r"\bjavascript\b", r"\bjs\b"],
     "TypeScript": [r"\btypescript\b", r"\bts\b"],
     "Java": [r"\bjava\b"],
-    "C#": [r"\bc#\b", r"\bc sharp\b"],
-    "C++": [r"\bc\+\+\b"],
+    "C#": [r"\bc#(?!\w)", r"\bc sharp\b"],
+    "C++": [r"\bc\+\+(?!\w)"],
     "React": [r"\breact\b", r"\breact\.js\b"],
     "Node.js": [r"\bnode\.js\b", r"\bnodejs\b"],
     "Django": [r"\bdjango\b"],
@@ -45,6 +47,10 @@ PREFERRED_INDICATORS = (
 )
 
 RESPONSIBILITY_KEYWORDS = (
+    "serve",
+    "prepare",
+    "check",
+    "pour",
     "build",
     "develop",
     "maintain",
@@ -70,20 +76,22 @@ def normalize_raw_job(
     cleaned_description = clean_description(raw_job.description)
     combined_text = f"{raw_job.title}\n{cleaned_description}\n{raw_job.location}"
 
-    required_skills, preferred_skills = extract_skills(combined_text)
+    required_skills, preferred_skills = extract_skills(cleaned_description)
     responsibilities = extract_responsibilities(cleaned_description)
 
     seniority = infer_seniority(raw_job.title)
 
-    if seniority == "unknown":
-        seniority = infer_seniority(cleaned_description)
-
+    metadata = raw_job.raw_data if raw_job.source == "adzuna" else {}
+    contract_time = metadata.get("contract_time")
+    contract_type = metadata.get("contract_type")
     return NormalizedJob(
+        adzuna_contract_time=contract_time if contract_time in ("full_time", "part_time") else None,
+        adzuna_contract_type=contract_type if contract_type in ("permanent", "contract", "casual") else None,
         job_id=build_job_id(raw_job),
         title=raw_job.title,
         company=raw_job.company,
         location=raw_job.location,
-        work_type=infer_work_type(combined_text),
+        work_type=infer_work_type(cleaned_description),
         seniority=seniority,
         description=cleaned_description,
         required_skills=required_skills,
@@ -114,7 +122,12 @@ def build_job_id(raw_job: RawJobRecord) -> str:
     Build a stable job ID from the source name and source-specific job ID.
     """
     source = sanitize_identifier(raw_job.source)
-    source_job_id = sanitize_identifier(raw_job.source_job_id)
+    source_job_id = raw_job.source_job_id.strip()
+    if not source_job_id:
+        url = normalize_listing_url(raw_job.source_url)
+        return f"{source}_url_{sha256(url.encode()).hexdigest()}" if url else f"{source}_unknown"
+    if not re.fullmatch(r"[a-z0-9]+", source_job_id) or source_job_id == "unknown":
+        source_job_id = "~" + source_job_id.encode().hex()
 
     return f"{source}_{source_job_id}"
 
@@ -145,78 +158,68 @@ def infer_work_type(text: str) -> str:
     """
     Infer work type from the job text.
     """
-    normalized_text = text.lower()
+    patterns = {
+        "hybrid": r"\bhybrid (?:role|position|work(?:ing)?|arrangement)\b",
+        "remote": (
+            r"\b(?:fully remote (?:role|position)|remote (?:role|position)|"
+            r"remote work (?:is )?(?:available|permitted|allowed|supported)|"
+            r"(?:supports?|offers?) remote work|work from home is (?:available|allowed))\b"
+        ),
+        "onsite": r"\b(?:on[- ]?site|office[- ]based) (?:role|position)|\bon[- ]?site office based role\b",
+    }
+    matches = {
+        arrangement
+        for clause in split_sentences(text.lower())
+        if not re.search(r"\b(?:no|not|unavailable|optional|may|could|depending|if)\b", clause)
+        for arrangement, pattern in patterns.items()
+        if re.search(pattern, clause)
+    }
+    remote_denied = re.search(
+        r"\b(?:no remote work|remote work (?:is )?(?:not available|not allowed|unavailable))\b",
+        text, re.I,
+    )
+    if remote_denied and matches & {"remote", "hybrid"}:
+        return "unknown"
+    return next(iter(matches)) if len(matches) == 1 else "unknown"
 
-    if "hybrid" in normalized_text:
-        return "hybrid"
 
-    if "remote" in normalized_text or "work from home" in normalized_text:
-        return "remote"
-
-    if (
-        "on-site" in normalized_text
-        or "onsite" in normalized_text
-        or "office based" in normalized_text
-        or "in office" in normalized_text
-    ):
-        return "onsite"
-
-    return "unknown"
-
-
-def infer_seniority(text: str) -> str:
-    """
-    Infer seniority from the job title and description.
-    """
-    normalized_text = text.lower()
-
-    if re.search(r"\b(intern|internship)\b", normalized_text):
-        return "intern"
-
-    if re.search(r"\b(lead|principal|staff)\b", normalized_text):
-        return "lead"
-
-    if re.search(r"\b(senior|sr\.)\b", normalized_text):
-        return "senior"
-
-    if re.search(r"\b(mid|intermediate)\b", normalized_text):
-        return "mid"
-
-    if re.search(
-        r"\b(junior|entry level|entry-level|graduate|trainee)\b",
-        normalized_text,
-    ):
-        return "junior"
-
-    return "unknown"
+def infer_seniority(title: str) -> str:
+    """Use explicit vacancy-title markers, never references to other staff."""
+    title = title.strip().lower()
+    patterns = {
+        "intern": r"\b(?:intern|internship)$|^intern\b",
+        "lead": r"^(?:lead|principal|staff)\b",
+        "senior": r"^(?:senior\b|sr\. )",
+        "mid": r"^(?:mid|intermediate)\b",
+        "junior": r"^(?:junior|entry[- ]level|graduate|trainee)\b",
+    }
+    return next((level for level, pattern in patterns.items() if re.search(pattern, title)), "unknown")
 
 
 def extract_skills(text: str) -> tuple[list[str], list[str]]:
-    """
-    Extract required and preferred skills from job text.
-
-    Skills found in sentences with preferred indicators are treated as
-    preferred skills unless they also appear in required sentences.
-    """
+    """Use explicit qualification cues within each clause."""
     required_skills: list[str] = []
     preferred_skills: list[str] = []
-
     for sentence in split_sentences(text):
-        sentence_skills = find_skills_in_text(sentence)
+        for clause in re.split(
+            r";|,?\s+(?:but|while)\s+|(?<=required),?\s+and\s+",
+            sentence,
+            flags=re.I,
+        ):
+            preferred = contains_preferred_indicator(clause.strip())
+            required = re.search(
+                r"^(?:you |applicants? |candidates? )?must (?:have|know)\b|"
+                r"^required skills\s*:|^(?:this|the) (?:role|position) requires\b|"
+                r"\b(?:is|are) (?:required|essential|mandatory)\b",
+                clause, re.I,
+            )
+            negated = re.search(r"\b(?:no|not|without)\b", clause, re.I)
+            if preferred and (not negated or re.search(r"\bnot (?:required|mandatory)\b", clause, re.I)):
+                add_unique_items(preferred_skills, find_skills_in_text(clause))
+            elif required and not negated:
+                add_unique_items(required_skills, find_skills_in_text(clause))
 
-        if not sentence_skills:
-            continue
-
-        if contains_preferred_indicator(sentence):
-            add_unique_items(preferred_skills, sentence_skills)
-        else:
-            add_unique_items(required_skills, sentence_skills)
-
-    preferred_skills = [
-        skill for skill in preferred_skills if skill not in required_skills
-    ]
-
-    return required_skills, preferred_skills
+    return required_skills, [skill for skill in preferred_skills if skill not in required_skills]
 
 
 def find_skills_in_text(text: str) -> list[str]:
@@ -240,7 +243,12 @@ def contains_preferred_indicator(text: str) -> bool:
     """
     normalized_text = text.lower()
 
-    return any(indicator in normalized_text for indicator in PREFERRED_INDICATORS)
+    indicators = "|".join(PREFERRED_INDICATORS)
+    return bool(re.search(
+        rf"^(?:preferred skills|{indicators})\s*:|"
+        rf"\b(?:is|are) (?:a |an )?(?:{indicators})\b",
+        normalized_text,
+    ))
 
 
 def extract_responsibilities(description: str) -> list[str]:
@@ -252,11 +260,11 @@ def extract_responsibilities(description: str) -> list[str]:
     for sentence in split_sentences(description):
         normalized_sentence = sentence.lower()
 
-        if any(keyword in normalized_sentence for keyword in RESPONSIBILITY_KEYWORDS):
+        if re.match(
+            r"^(?:you will )?(?:" + "|".join(RESPONSIBILITY_KEYWORDS) + r")\b",
+            normalized_sentence,
+        ):
             responsibilities.append(sentence)
-
-    if not responsibilities and description:
-        responsibilities.append(split_sentences(description)[0])
 
     return responsibilities[:5]
 

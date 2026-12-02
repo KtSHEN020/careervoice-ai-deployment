@@ -102,14 +102,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "careervoice-ai-orchestrator", directory = "packages/careervoice-ai-orchestrator" },
-    { name = "careervoice-ai-web-app", directory = "packages/careervoice-ai-web-app" },
+    { name = "careervoice-ai-orchestrator", editable = "packages/careervoice-ai-orchestrator" },
+    { name = "careervoice-ai-web-app", editable = "packages/careervoice-ai-web-app" },
     { name = "fastapi", specifier = ">=0.141.1" },
-    { name = "job-listing-collector", directory = "packages/job-listing-collector" },
-    { name = "preference-aware-job-recommender", directory = "packages/preference-aware-job-recommender" },
+    { name = "job-listing-collector", editable = "packages/job-listing-collector" },
+    { name = "preference-aware-job-recommender", editable = "packages/preference-aware-job-recommender" },
     { name = "python-multipart", specifier = ">=0.0.32" },
     { name = "uvicorn", specifier = ">=0.52.1" },
-    { name = "voice-career-profile-extractor", directory = "packages/voice-career-profile-extractor" },
+    { name = "voice-career-profile-extractor", editable = "packages/voice-career-profile-extractor" },
 ]
 
 [package.metadata.requires-dev]
@@ -122,7 +122,7 @@ dev = [
 [[package]]
 name = "careervoice-ai-orchestrator"
 version = "0.1.0"
-source = { directory = "packages/careervoice-ai-orchestrator" }
+source = { editable = "packages/careervoice-ai-orchestrator" }
 
 [package.metadata]
 
@@ -135,7 +135,7 @@ dev = [
 [[package]]
 name = "careervoice-ai-web-app"
 version = "0.1.0"
-source = { directory = "packages/careervoice-ai-web-app" }
+source = { editable = "packages/careervoice-ai-web-app" }
 dependencies = [
     { name = "careervoice-ai-orchestrator" },
     { name = "openai" },
@@ -750,7 +750,7 @@ wheels = [
 [[package]]
 name = "job-listing-collector"
 version = "0.1.0"
-source = { directory = "packages/job-listing-collector" }
+source = { editable = "packages/job-listing-collector" }
 dependencies = [
     { name = "httpx" },
     { name = "pydantic" },
@@ -1437,7 +1437,7 @@ wheels = [
 [[package]]
 name = "preference-aware-job-recommender"
 version = "0.1.0"
-source = { directory = "packages/preference-aware-job-recommender" }
+source = { editable = "packages/preference-aware-job-recommender" }
 dependencies = [
     { name = "openai" },
     { name = "pydantic" },
@@ -2372,7 +2372,7 @@ wheels = [
 [[package]]
 name = "voice-career-profile-extractor"
 version = "0.1.0"
-source = { directory = "packages/voice-career-profile-extractor" }
+source = { editable = "packages/voice-career-profile-extractor" }
 dependencies = [
     { name = "openai" },
     { name = "pydantic" },

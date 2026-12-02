@@ -6,8 +6,9 @@ import base64
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from openai import OpenAI
+from openai import APIError, OpenAI
 
+from careervoice_ai_web_app.errors import OrchestrationError, ai_provider_error
 from careervoice_ai_web_app.scanned_document import RenderedDocumentPage
 
 DEFAULT_DOCUMENT_RECOGNITION_MODEL = "gpt-5.6-luna"
@@ -85,12 +86,21 @@ class OpenAIDocumentRecognizer:
                 ],
                 max_output_tokens=MAX_DOCUMENT_RECOGNITION_OUTPUT_TOKENS,
             )
+        except APIError as error:
+            raise ai_provider_error("document recognition", error) from None
         except Exception as error:
             raise ValueError(
                 "The scanned document could not be recognized."
             ) from error
 
-        recognized_text = response.output_text.strip()
+        output = getattr(response, "output_text", None)
+        if not isinstance(output, str):
+            raise OrchestrationError(
+                stage="document recognition",
+                user_message="AI provider returned an invalid response.",
+                kind="invalid_response",
+            )
+        recognized_text = output.strip()
 
         if not recognized_text:
             raise ValueError(

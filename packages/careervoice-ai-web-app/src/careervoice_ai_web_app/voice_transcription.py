@@ -6,11 +6,13 @@ from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from openai import APIError
 from voice_career_profile_extractor import (
     clean_transcript_text,
     transcribe_audio_file,
 )
 
+from careervoice_ai_web_app.errors import ai_provider_error
 from careervoice_ai_web_app.voice_input import (
     VoiceRecording,
     VoiceTranscript,
@@ -56,6 +58,8 @@ class Repo1VoiceTranscriber:
                     audio_path
                 )
 
+        except APIError as error:
+            raise ai_provider_error("voice transcription", error) from None
         except (OSError, RuntimeError, ValueError) as error:
             raise ValueError(
                 "Voice transcription could not be completed."

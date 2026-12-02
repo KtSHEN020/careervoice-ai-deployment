@@ -144,7 +144,7 @@ def test_missing_cli_is_converted_to_web_safe_error(
     assert "career-profile-extract" in error.technical_details
 
 
-def test_command_failure_preserves_technical_details(
+def test_command_failure_keeps_stderr_private(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = WorkflowConfig(job_queries=("data analyst",))
@@ -175,8 +175,8 @@ def test_command_failure_preserves_technical_details(
     error = error_info.value
     assert error.stage == "job collection"
     assert error.user_message == "Job collection could not be completed."
-    assert error.technical_details is not None
-    assert "Adzuna request failed" in error.technical_details
+    assert error.technical_details is None
+    assert error.__suppress_context__
 
 
 def test_value_error_keeps_clear_repo4_message(

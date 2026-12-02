@@ -26,6 +26,7 @@ from backend.app.api.v1.profile import (
 )
 from backend.app.job_search_service import (
     JobSearchProvider,
+    UnresolvedSearchCriteria,
 )
 from backend.app.security import get_current_user
 
@@ -76,6 +77,7 @@ class JobSearchResponse(BaseModel):
         "en",
         "zh-CN",
     ]
+    unresolved_mappings: list[str] = Field(default_factory=list)
 
 
 def get_job_search_provider(
@@ -127,6 +129,25 @@ def search_jobs(
                 payload.output_language
             ),
         )
+    except UnresolvedSearchCriteria as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={
+                "code": "unresolved_search_criteria",
+                "unresolved_mappings": list(exc.values),
+                "criteria": [
+                    {"field": "roles", "index": index}
+                    for index, role in enumerate(payload.roles) if role.strip() in exc.values
+                ] + (
+                    [{"field": "location"}]
+                    if payload.location is not None and payload.location.strip() in exc.values else []
+                ),
+                "message": (
+                    "请将无法翻译的岗位或地点改为英文后重试。"
+                    if payload.output_language == "zh-CN" else str(exc)
+                ),
+            },
+        ) from None
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -151,4 +172,5 @@ def search_jobs(
             for job in result.jobs
         ],
         output_language=result.output_language,
+        unresolved_mappings=list(result.unresolved_mappings),
     )
