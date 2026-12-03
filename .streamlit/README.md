@@ -14,16 +14,16 @@ The file:
 
 must not exist inside the repository and must never be committed.
 
-For local development, secrets are stored outside the repository. For hosted deployment, secrets are configured through Streamlit Community Cloud or equivalent server-side secret storage.
+Secrets are stored outside the repository. The Streamlit Community Cloud deployment was retired. The original Streamlit prototype remains available to run locally.
 
-Typical hosted runtime values include configuration for:
+Typical runtime values include configuration for:
 
 - OpenAI
 - Adzuna
 - Supabase public authentication
 - PostgreSQL application access
 
-Administrative Supabase secret keys used to provision approved testers must not be exposed to the public Streamlit runtime unless a trusted administrative operation explicitly requires them.
+Administrative Supabase secret keys used to provision approved testers must not be exposed to the Streamlit runtime unless a trusted administrative operation explicitly requires them.
 
 ## Public configuration
 

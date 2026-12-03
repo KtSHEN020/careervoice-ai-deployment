@@ -6,6 +6,7 @@ This repository integrates the CareerVoice AI application and five Python compon
 The active application uses a React/TypeScript/Vite frontend in `frontend/` and
 a FastAPI backend in `backend/`. Python dependencies are managed with `uv`
 using the integrated packages under `packages/`.
+The original Streamlit interface was the project's first prototype; the React and FastAPI application is the current app, and the Streamlit interface is retained for compatibility (see [Legacy Streamlit compatibility](#legacy-streamlit-compatibility)).
 
 The original component repositories remain separate development and portfolio
 projects. Imported package copies may have diverged through integrated development;
@@ -59,7 +60,7 @@ penalties, uncertainty, and hard constraints. Missing listing information is
 treated as unknown rather than invented. Adzuna listing URLs may lead to external
 job sites; those destinations are not additional integrated collection APIs.
 
-## Step 8 stabilization and current limitations
+## Workflow behavior and current limitations
 
 The frontend now binds text/document extraction, voice transcription, job search,
 and recommendation POSTs to the initiating Supabase user ID. The shared API client
@@ -99,17 +100,15 @@ Known limits and remaining verification:
 - User-ID matching does not distinguish separate same-user login sessions. Equivalent
   credential reconfirmations and normal refreshes preserve work; ambiguous changed
   same-user SIGNED_IN credentials conservatively invalidate workflow tickets.
-- The user reported successful Safari workflow, final layout and bilingual recommendation
-  verification. Chrome was not tested in that manual session; this is not a complete
+- The recorded Safari session covered the workflow, final layout, and bilingual
+  recommendations. That session did not cover Chrome; this is not a complete
   browser-compatibility claim.
 - The frontend production build currently reports a chunk over 500 kB. This is a build
   warning, not a failing check.
 - Listing details remain limited to Adzuna-provided data; full employer pages are not
   fetched automatically. React result downloads remain unimplemented.
 
-See the [current development handoff](docs/CODEX_PROJECT_CONTEXT.md#current-handoff-step-8f-6-2026-10-24)
-for dated verification evidence and [frontend tests](frontend/README.md#tests-build-and-lint)
-for component-test commands.
+See the [frontend tests](frontend/README.md#tests-build-and-lint) for component-test commands.
 
 ## Components
 
@@ -445,9 +444,9 @@ uv run streamlit run app.py
 ```
 
 This starts the legacy interface, not the React/FastAPI application. Streamlit
-includes structured profile, job, and recommendation downloads. Earlier
-documentation described Streamlit Community Cloud hosting; its current live
-status is not established by repository files.
+includes structured profile, job, and recommendation downloads. The Streamlit
+Community Cloud deployment was retired. The original Streamlit prototype remains
+available to run locally.
 
 ## Deployment
 

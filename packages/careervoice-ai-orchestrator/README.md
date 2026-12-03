@@ -1,5 +1,7 @@
 # CareerVoice AI Orchestrator
 
+> This package began as a standalone repository and is now integrated into the CareerVoice AI deployment repository. For the current React frontend and FastAPI backend, see the [deployment README](../../README.md). Descriptions of the standalone repository below may not match the integrated copy.
+
 Repo 4 of the **CareerVoice AI** portfolio project.
 
 ## Purpose
@@ -313,6 +315,7 @@ careervoice-ai-orchestrator/
 ├── src/
 │   └── careervoice_ai_orchestrator/
 │       ├── __init__.py
+│       ├── api.py
 │       ├── cli.py
 │       ├── command_runner.py
 │       ├── job_collection.py
@@ -700,6 +703,11 @@ For local MVP testing, `rules` is the safest default. For richer semantic matchi
     Profile extractor used by Repo 1.
     Supports rules and llm.
     Default: rules.
+
+--output-language
+    Language for AI-generated human-readable output.
+    Supports en and zh-CN.
+    Default: en.
 
 --jobs-output
     Path where collected jobs.json is saved.

@@ -1,5 +1,7 @@
 # Voice Career Profile Extractor
 
+> This package began as a standalone repository and is now integrated into the CareerVoice AI deployment repository. For the current React frontend and FastAPI backend, see the [deployment README](../../README.md). Descriptions of the standalone repository below may not match the integrated copy.
+
 Voice Career Profile Extractor is the first repository in the **CareerVoice AI** project suite.
 
 The larger CareerVoice AI idea is a voice-based personalised job recommendation system. This repository focuses only on the first foundation layer:
@@ -399,13 +401,13 @@ Possible future improvements include:
 
 ## CareerVoice AI Project Suite
 
-This repository is planned as the first part of a larger project suite:
+This package began as the first repository of a larger project suite. The first four repositories in the suite were:
 
 ```text
 Repository 1: voice-career-profile-extractor
 Repository 2: preference-aware-job-recommender
 Repository 3: job-listing-collector
-Repository 4: careervoice-api
+Repository 4: careervoice-ai-orchestrator
 ```
 
 This repository only handles career profile extraction. Later repositories can reuse its JSON output as input for personalised job matching.

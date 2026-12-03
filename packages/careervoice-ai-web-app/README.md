@@ -4,7 +4,7 @@ CareerVoice AI is a browser-based application that turns a user's career informa
 
 Users can write about their career, upload a CV or other career document, speak through the browser microphone, review and correct extracted information, search current job listings, and generate ranked recommendations with explanations.
 
-The web application is integrated into the CareerVoice AI deployment repository and is designed for hosted use through Streamlit.
+The web application is integrated into the CareerVoice AI deployment repository. Its Streamlit interface is the project's original prototype; the current application is the React frontend with the FastAPI backend, which also uses this package's shared services. The Streamlit Community Cloud deployment was retired. The original Streamlit prototype remains available to run locally.
 
 ## Current status
 
@@ -491,7 +491,7 @@ From the `careervoice-ai-deployment` root:
 uv sync
 ```
 
-Because package snapshots are installed into the deployment virtual environment, changes to a package may require:
+Packages are installed from editable local sources, so most code changes apply immediately. Changes to a package's metadata or entry points may require:
 
 ```bash
 uv sync --reinstall-package careervoice-ai-web-app
@@ -541,13 +541,13 @@ Do not commit while tests are failing.
 
 ## Hosted deployment
 
-CareerVoice AI is designed to run as a dynamic Streamlit application.
+The original CareerVoice AI prototype was designed to run as a dynamic Streamlit application.
 
 GitHub stores the source repository, but GitHub Pages alone cannot run the Python/Streamlit backend.
 
-The current hosted approach uses Streamlit Community Cloud, with secrets configured through hosted secret storage rather than committed files.
+The Streamlit Community Cloud deployment was retired. The original Streamlit prototype remains available to run locally, with secrets kept outside the repository.
 
-The hosted application relies on external services for enabled capabilities, including:
+The application relies on external services for enabled capabilities, including:
 
 - Supabase Auth
 - PostgreSQL
@@ -642,8 +642,6 @@ careervoice-ai-orchestrator
 The web app owns user interaction and input adaptation. The supporting packages continue to own the underlying career-profile, job-collection, recommendation, and orchestration logic.
 
 ## Next improvements
-
-The current MVP is deployable and usable by approved testers.
 
 Further work can focus on:
 

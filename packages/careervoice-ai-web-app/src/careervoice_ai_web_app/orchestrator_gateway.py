@@ -49,7 +49,7 @@ class SupportsOrchestratorGateway(Protocol):
 
 
 class Repo4OrchestratorGateway:
-    """Adapter between Repo 5 and Repo 4's public staged API."""
+    """Adapter between the web application and Repo 4's public staged API."""
 
     def extract_profile(
         self,

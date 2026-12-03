@@ -1,5 +1,7 @@
 # Preference-Aware Job Recommender
 
+> This package began as a standalone repository and is now integrated into the CareerVoice AI deployment repository. For the current React frontend and FastAPI backend, see the [deployment README](../../README.md). Descriptions of the standalone repository below may not match the integrated copy.
+
 A Python command-line tool that ranks structured job listings against a structured career profile using explainable preference-aware scoring.
 
 This repository is the second component in the **CareerVoice AI** project suite.
@@ -55,7 +57,7 @@ This is equivalent to:
 uv run job-recommend --scorer llm
 ```
 
-LLM scoring uses the OpenAI API to semantically compare the career profile with each structured job listing. It can better understand similar skills, related job titles, career-goal alignment, natural-language preferences, and nuanced hard constraints.
+LLM scoring first ranks every job with the rule-based scorer, then uses the OpenAI API to semantically compare the career profile with the strongest candidates (at most 10 per run) and returns only those candidates.
 
 LLM mode requires a local `.env` file containing:
 

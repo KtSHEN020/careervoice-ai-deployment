@@ -79,7 +79,7 @@ class CommandRunner:
     """
     Runs external CLI commands for the orchestrator.
 
-    The orchestrator will use this class to call tools from the other
+    The orchestrator uses this class to call tools from the other
     CareerVoice AI repositories, such as job-collect and job-recommend.
     """
 

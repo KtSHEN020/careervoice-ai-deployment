@@ -1,6 +1,6 @@
 # CareerVoice AI Deployment Packages
 
-This directory contains the package snapshots used by the CareerVoice AI deployment repository.
+This directory contains the packages used by the CareerVoice AI deployment repository, originally imported as snapshots of the separate component repositories.
 
 Each package originated as a separate CareerVoice AI development/portfolio repository. They are assembled here so the complete application can be installed, tested, and deployed from one repository.
 
@@ -53,7 +53,7 @@ It also passes user-selected output language settings to the profile extractor a
 
 ### `careervoice-ai-web-app`
 
-Provides the user-facing Streamlit application, including:
+Provides the retained Streamlit application and the shared authentication, database, usage, localization, document, voice, and workflow services used by the FastAPI backend. The Streamlit application includes:
 
 - approved-user OTP login
 - CareerVoice authorization
@@ -67,7 +67,7 @@ Provides the user-facing Streamlit application, including:
 
 ## Deployment-package policy
 
-These directories are deployment snapshots, not independent virtual environments.
+These directories are integrated package sources, not independent virtual environments.
 
 Do not copy the following into package directories:
 
@@ -92,7 +92,7 @@ uv run ruff check .
 git diff --check
 ```
 
-Because the deployment repository installs local package snapshots into `.venv`, package changes may require a refresh such as:
+The deployment repository installs these packages from editable local sources (see the root `pyproject.toml`). After pulling changes, run `uv sync --locked` from the repository root. Changes to a package's metadata or entry points may also require a refresh such as:
 
 ```bash
 uv sync --reinstall-package <package-name>

@@ -29,9 +29,9 @@ REVIEW_CHECKLIST = (
     "has_function_privilege check is run"
 )
 
-# Adding or updating an entry requires the maintainer's review of the
-# migration's exact content and a decision-log entry. This test checks only
-# the decision ID's format, not that the review happened.
+# Adding or updating an entry requires maintainer approval recorded against
+# the exact migration bytes. This test checks only the decision ID's format,
+# not that the approval happened.
 ALLOWLIST: dict[str, tuple[str, str]] = {}
 
 
@@ -111,7 +111,7 @@ CLEAN_SQL = (
     b"(id uuid primary key, created_at timestamptz default now());\n"
 )
 IDENTIFIER_SQL = b"alter table t add security_flag boolean, add granted_at date;\n"
-ENTRY = (hashlib.sha256(DEFINER_SQL).hexdigest(), "D-018b")
+ENTRY = (hashlib.sha256(DEFINER_SQL).hexdigest(), "D-000b")
 DIGEST = ENTRY[0]
 APPROVED = {LATER: DEFINER_SQL}
 
@@ -123,13 +123,13 @@ NEGATIVES = [
     ("default_privileges_revoke", {LATER: ADP_REVOKE_SQL}, {}),
     ("edited_after_approval", {LATER: DEFINER_SQL + b"-- edited\n"}, {LATER: ENTRY}),
     ("crlf", {LATER: DEFINER_SQL.replace(b"\n", b"\r\n")}, {LATER: ENTRY}),
-    ("decision_short", APPROVED, {LATER: (DIGEST, "D-18")}),
-    ("decision_lowercase", APPROVED, {LATER: (DIGEST, "d-018")}),
-    ("decision_trailing_space", APPROVED, {LATER: (DIGEST, "D-018 ")}),
+    ("decision_short", APPROVED, {LATER: (DIGEST, "D-00")}),
+    ("decision_lowercase", APPROVED, {LATER: (DIGEST, "d-000")}),
+    ("decision_trailing_space", APPROVED, {LATER: (DIGEST, "D-000 ")}),
     ("file_missing", {}, {LATER: ENTRY}),
     ("not_later_than_cutoff", {CUTOFF_FILE: DEFINER_SQL}, {CUTOFF_FILE: ENTRY}),
-    ("hash_uppercase", APPROVED, {LATER: (DIGEST.upper(), "D-018")}),
-    ("hash_wrong_length", APPROVED, {LATER: (DIGEST[:63], "D-018")}),
+    ("hash_uppercase", APPROVED, {LATER: (DIGEST.upper(), "D-000")}),
+    ("hash_wrong_length", APPROVED, {LATER: (DIGEST[:63], "D-000")}),
 ]
 POSITIVES = [
     ("clean_migration", {LATER: CLEAN_SQL}, {}),

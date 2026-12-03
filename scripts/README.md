@@ -7,7 +7,7 @@ Appropriate uses include:
 - synchronizing approved package files from the original component repositories
 - administrative tester provisioning
 - deployment validation
-- database maintenance that should not run inside the public Streamlit application
+- database maintenance that should not run inside the application runtime
 - release preparation and repository cleanup
 
 ## Security requirements

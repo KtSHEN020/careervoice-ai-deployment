@@ -89,7 +89,7 @@ The tests exercise actual components and deterministic SDK/HTTP/media boundaries
 They do not prove native browser focus visibility, responsive geometry, microphone
 permission timing, codec/playback support, real PDF parsing or live service behavior.
 
-## Stabilized workflow behavior
+## Workflow behavior
 
 - Approved email OTP sign-in still requires FastAPI application-user authorization.
   Supabase events invalidate obsolete auth attempts and account workflow callbacks.
@@ -133,18 +133,19 @@ at render time; loading labels also use the current UI language.
 
 ## Remaining verification and limitations
 
-The user reported Safari workflow, final layout and bilingual recommendation
-testing. Keyboard behavior has automated coverage; native focus visibility requires
-manual confirmation where not recorded. Chrome remained untested in that manual
-session; browser versions and broader compatibility are not certified by these tests. Standard profile extraction can miss
+The recorded Safari session covered the workflow, final layout, and bilingual
+recommendations. That session did not cover Chrome. Keyboard behavior has automated
+coverage; native focus visibility requires manual confirmation where not recorded.
+Browser versions and broader compatibility are not certified by these tests. Standard profile extraction can miss
 explicitly mentioned skills/role details. Distinct same-user logins cannot be identified
 completely by the user-ID guard or credential comparisons. Workflow results do not
 persist across reloads, and stale-callback suppression is not backend cancellation.
 The production build currently warns about a chunk over 500 kB.
 
 Normal startup can initialize Supabase and attempt session restoration before any
-user action. Real OTP, AI/OCR/transcription, Adzuna, database and microphone testing
-requires the appropriate approval. DevTools request blocking is not comprehensive
+user action. Microphone recording requires browser permission. Tests that use live
+OTP, OpenAI, Adzuna, or a hosted database can send email, incur charges, or change
+data. DevTools request blocking is not comprehensive
 network isolation. Use an operator-verified contained environment for offline manual
 checks; no standalone manual-browser mock harness is provided.
 

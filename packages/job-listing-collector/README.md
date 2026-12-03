@@ -1,5 +1,7 @@
 # Job Listing Collector
 
+> This package began as a standalone repository and is now integrated into the CareerVoice AI deployment repository. For the current React frontend and FastAPI backend, see the [deployment README](../../README.md). Descriptions of the standalone repository below may not match the integrated copy.
+
 Part of the **CareerVoice AI** portfolio project.
 
 ## Purpose
@@ -265,6 +267,8 @@ Example:
 | `title`            | Job title                                                                       |
 | `company`          | Company name                                                                    |
 | `location`         | Job location                                                                    |
+| `adzuna_contract_time` | Optional. Adzuna contract time (`full_time` or `part_time`); omitted when not provided |
+| `adzuna_contract_type` | Optional. Adzuna contract type (`permanent`, `contract`, or `casual`); omitted when not provided |
 | `work_type`        | Normalized work type: `remote`, `hybrid`, `onsite`, or `unknown`                |
 | `seniority`        | Normalized seniority: `intern`, `junior`, `mid`, `senior`, `lead`, or `unknown` |
 | `description`      | Cleaned job description                                                         |
