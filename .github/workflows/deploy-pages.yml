@@ -3,7 +3,7 @@ name: Deploy React frontend to GitHub Pages
 on:
   push:
     branches:
-      - feat/frontend-backend-migration
+      - main
   workflow_dispatch:
 
 permissions:
