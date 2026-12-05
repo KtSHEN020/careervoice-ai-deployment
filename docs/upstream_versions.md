@@ -35,5 +35,5 @@ workflows govern behavior in this application.
 
 Cross-repository synchronization is never automatic and requires explicit
 authorization. Do not overwrite integrated changes merely to match an imported
-commit or a standalone repository. See the [root README](../README.md#repository-role-and-status)
+commit or a standalone repository. See the [technical guide](technical-guide.md#repository-role-and-status)
 for the current repository role.

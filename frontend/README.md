@@ -5,9 +5,9 @@ Simplified Chinese interfaces, career-profile extraction and review, job search,
 recommendations, and daily usage display. It calls the FastAPI backend for
 application authorization and workflow processing.
 
-See the root README for [shared architecture](../README.md#components),
-[backend setup](../README.md#local-development), and
-[security requirements](../README.md#security).
+See the technical guide for [shared architecture](../docs/technical-guide.md#components),
+[backend setup](../docs/technical-guide.md#local-development), and
+[security requirements](../docs/technical-guide.md#security).
 
 ## Dependencies and tools
 
@@ -39,8 +39,8 @@ secrets here.
 
 The FastAPI backend must be running and configured for Supabase authentication,
 application-user authorization, and the services being used. Backend CORS must
-allow the frontend origin; its local defaults cover port 5173. See the root
-[runtime configuration](../README.md#runtime-configuration) for backend variables.
+allow the frontend origin; its local defaults cover port 5173. See the
+[runtime configuration](../docs/technical-guide.md#runtime-configuration) section of the technical guide for backend variables.
 
 ## Local development
 
@@ -52,7 +52,7 @@ npm run dev
 ```
 
 Use the address printed by Vite. Start FastAPI in a separate terminal using the
-[root instructions](../README.md#fastapi-backend).
+[backend instructions](../docs/technical-guide.md#fastapi-backend).
 
 ## Tests, build, and lint
 
@@ -152,7 +152,7 @@ checks; no standalone manual-browser mock harness is provided.
 ## GitHub Pages deployment
 
 The [deployment workflow](../.github/workflows/deploy-pages.yml) runs on pushes to
-`feat/frontend-backend-migration` and manual dispatch. It uses Node.js 22, runs
+`main` and manual dispatch. It uses Node.js 22, runs
 `npm ci` and `npm run build`, and deploys `frontend/dist`. It supplies the three
 `VITE_*` variables above from GitHub Actions variables; it does not
 explicitly run tests, lint, or a security audit.
@@ -167,4 +167,4 @@ prove a successful live deployment.
 
 The React interface displays profiles, jobs, and recommendations but currently
 has no result-download feature. Structured downloads remain available in the
-[legacy Streamlit interface](../README.md#legacy-streamlit-compatibility).
+[legacy Streamlit interface](../docs/technical-guide.md#legacy-streamlit-compatibility).
